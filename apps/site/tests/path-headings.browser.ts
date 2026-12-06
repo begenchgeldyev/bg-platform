@@ -44,7 +44,6 @@ const server = Bun.serve({
     if (req.method !== 'GET') return new Response(null, { status: 405 });
     if (path.startsWith('/public/')) return servePublicAsset(path);
     if (path === '/api/projects') return controller.get(req);
-    if (path === '/api/logs') return new Response(null, { status: 404 });
     if (path === '/projects/1' || path === '/projects/2') return controller.getPageById(req, Number(path.at(-1)));
     const lang = req.headers.get('cookie')?.includes('lang=ru') ? 'ru' : 'en';
     return (await renderPage(path, lang)) ?? new Response(null, { status: 404 });
@@ -68,7 +67,7 @@ try {
             : route.abort(),
         );
         let baseline: { x: number; y: number; width: number } | undefined;
-        for (const path of ['/projects', '/logs', '/resume', '/projects/1', '/projects/2']) {
+        for (const path of ['/projects', '/resume', '/projects/1', '/projects/2']) {
           await page.goto(path, { waitUntil: 'load' });
           await page.evaluate(() => document.fonts.ready);
           const heading = page.getByRole('heading', { level: 1 });

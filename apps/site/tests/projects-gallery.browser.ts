@@ -7,7 +7,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const baseURL = process.env.SITE_URL || 'http://localhost:8665';
 const output = process.env.EVIDENCE_DIR || '/tmp/opencode/projects-gallery';
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
 const expected = [
   { name: 'Pantheon', image: '/public/projects/pantheon-pixel.png' },
   { name: 'bg-platform', image: '/public/projects/bg-platform-pixel.png' },

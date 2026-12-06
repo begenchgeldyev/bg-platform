@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = process.env.EVIDENCE_DIR || '/tmp/opencode/page-transitions';
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
 const report = [];
 try {
   const context = await browser.newContext({

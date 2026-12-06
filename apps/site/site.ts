@@ -4,7 +4,7 @@ import { getClientBundle } from './client-bundle';
 import { assetResponse, CONTENT_CACHE_CONTROL, ContentAssets, isNotModified, rewriteAssetUrls } from './content-assets';
 import { type Lang, localizedFragmentFile, resolveLang, t } from './i18n';
 
-type NavKey = 'projects' | 'logs' | 'resume';
+type NavKey = 'projects' | 'resume';
 
 type LayoutConfig = {
   title: Record<Lang, string>;
@@ -146,14 +146,6 @@ const PAGE_CONFIGS: Record<string, PageConfig> = {
     brandIsLink: true,
     headerTerminal: 'panel',
   },
-  '/logs': {
-    htmx: true,
-    title: { en: 'LOGS — BEGENCH_GELDYEV@ROOT:~$', ru: 'ЛОГИ — BEGENCH_GELDYEV@ROOT:~$' },
-    fragmentFile: 'logs.html',
-    activeNav: 'logs',
-    brandIsLink: true,
-    headerTerminal: 'panel',
-  },
   '/projects': {
     htmx: true,
     title: { en: 'PROJECTS — BEGENCH_GELDYEV@ROOT:~$', ru: 'ПРОЕКТЫ — BEGENCH_GELDYEV@ROOT:~$' },
@@ -259,7 +251,6 @@ async function renderHeader(config: LayoutConfig, lang: Lang) {
     langToggle,
     navLinks: [
       renderNavLink(config.activeNav, '/projects', t(lang, 'navProjects'), 'projects'),
-      renderNavLink(config.activeNav, '/logs', t(lang, 'navLogs'), 'logs'),
       renderNavLink(config.activeNav, '/resume', t(lang, 'navResume'), 'resume'),
     ].join(''),
     terminal,

@@ -117,12 +117,13 @@ try {
         'the separately captured header stays still',
       );
       assert.equal(await page.locator('html').getAttribute('lang'), lang);
-      await page.locator('header a[href="/logs"]').click();
-      await page.waitForURL('**/logs');
+      assert.equal(await page.locator('header a[href="/logs"]').count(), 0);
+      await page.locator('header a[href="/projects"]').click();
+      await page.waitForURL('**/projects');
       await page.goBack();
       await page.waitForURL('**/resume');
       await page.goForward();
-      await page.waitForURL('**/logs');
+      await page.waitForURL('**/projects');
       await page.locator('header a[href="/"]').click();
       await page.waitForURL(`${baseURL}/`);
       await page.waitForFunction(() => !window.transitionEvidence?.native || window.transitionEvidence.finished);
@@ -142,8 +143,8 @@ try {
       report.push({ lang, viewport, evidence, errors, consoleErrors });
       assert.deepEqual(errors, []);
       assert.ok(
-        consoleErrors.every((error) => ['/favicon.ico', '/api/logs'].some((path) => error.url.endsWith(path))),
-        'no new console errors; existing missing favicon/logs endpoint are recorded',
+        consoleErrors.every((error) => error.url.endsWith('/favicon.ico')),
+        'no new console errors; existing missing favicon is recorded',
       );
       console.log(`PASS native navigation/history/language/terminal ${lang} ${viewport.width}`);
       await context.close();
@@ -200,7 +201,7 @@ try {
     document.documentElement.dataset.documentId = 'original';
     return location.href;
   });
-  const externalURL = new URL('/logs', baseURL);
+  const externalURL = new URL('/projects', baseURL);
   externalURL.hostname = externalURL.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
   await links.evaluate(() => {
     const anchor = document.createElement('a');
@@ -213,10 +214,10 @@ try {
   assert.equal(await links.locator('html').getAttribute('data-document-id'), 'original');
   assert.equal(links.url(), `${documentId}#contact-test`);
   const popupPromise = ordinary.waitForEvent('page');
-  await links.locator('header a[href="/logs"]').click({ modifiers: ['Control'] });
+  await links.locator('header a[href="/projects"]').click({ modifiers: ['Control'] });
   const popup = await popupPromise;
   await popup.waitForLoadState();
-  assert.ok(popup.url().endsWith('/logs'));
+  assert.ok(popup.url().endsWith('/projects'));
   assert.ok(links.url().endsWith('#contact-test'));
   await popup.close();
   // Use native anchors/form to characterize that no global navigation handler intervenes.
@@ -225,7 +226,7 @@ try {
       .querySelector('main')
       ?.insertAdjacentHTML(
         'afterbegin',
-        `<a id="download-test" href="/public/fonts/OpenTUIMono-Regular.woff2" download>Download</a><a id="external-test" href="${externalURL}" target="_blank">External origin</a><form id="form-test" action="/logs" method="get"><button>Submit test</button></form>`,
+        `<a id="download-test" href="/public/fonts/OpenTUIMono-Regular.woff2" download>Download</a><a id="external-test" href="${externalURL}" target="_blank">External origin</a><form id="form-test" action="/projects" method="get"><button>Submit test</button></form>`,
       );
   }, externalURL.href);
   const downloadPromise = links.waitForEvent('download');
@@ -241,7 +242,7 @@ try {
   assert.equal(await external.evaluate(() => window.transitionEvidence.native), false);
   await external.close();
   await links.locator('#form-test button').click();
-  await links.waitForURL('**/logs?');
+  await links.waitForURL('**/projects?');
   await links.goto('/admin');
   assert.equal(await links.locator('main').evaluate((main: Element) => getComputedStyle(main).viewTransitionName), 'none');
   await links.locator('header a[href="/resume"]').click();
@@ -250,6 +251,22 @@ try {
   assert.equal(await links.evaluate(() => window.transitionEvidence.native), false, 'admin does not opt into transitions');
   await ordinary.close();
   console.log('PASS project shell, hashes, modified clicks, download, external origin, form, admin boundary');
+
+  for (const lang of ['en', 'ru']) {
+    const context = await browser.newContext({ baseURL });
+    await context.addCookies([{ name: 'lang', value: lang, url: baseURL }]);
+    const response = await context.request.get('/logs');
+    assert.equal(response.status(), 404);
+    assert.equal(await response.text(), 'Not Found');
+    for (const path of ['/', '/resume', '/projects']) {
+      const page = await context.newPage();
+      await page.goto(path);
+      assert.equal(await page.locator('header a[href="/logs"]').count(), 0);
+      await page.close();
+    }
+    await context.close();
+  }
+  console.log('PASS disabled Logs direct 404 and enabled-page navigation in English/Russian');
 
   // Modern Chromium removed the old runtime kill switch. Simulate an engine that
   // ignores the unsupported @view-transition rule; do not claim cross-engine coverage.

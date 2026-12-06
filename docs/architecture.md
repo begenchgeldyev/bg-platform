@@ -92,6 +92,6 @@ Only Caddy is reachable from outside (80/443). Neither Postgres nor the site pub
 
 `infra/compose.local.yml` is the exception and is local-only: it runs a single Postgres on `127.0.0.1:5433` for development. `bun run db:local` starts it.
 
-## Known gaps
+## Temporarily disabled features
 
-- `/api/logs` has no route while the Logs page calls it; tracked in [issue #39](https://github.com/begenchgeldyev/bg-platform/issues/39). Browser tests whitelist the 404.
+- Logs is disconnected from the page registry, header navigation and Terminal command, so `/logs` returns 404. Its English/Russian page fragments and translations remain in source for a future re-enable.

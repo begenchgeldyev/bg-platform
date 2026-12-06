@@ -8,7 +8,7 @@ const baseURL = process.env.SITE_URL || 'http://localhost:8614';
 const homeURL = new URL('/', baseURL).href;
 const output = process.env.EVIDENCE_DIR || '/tmp/opencode/return-home/after';
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
 type Bounds = { x: number; y: number; width: number; height: number };
 type Source = { bounds: Bounds; name: string; scroll: number; viewport: { width: number; height: number } };
 type Sample = { at: number; scale: number; dx: number; dy: number; opacity: number; group: Bounds; oldWidth: number };
@@ -122,7 +122,7 @@ let aiRequests = 0;
 try {
   const configurations = ['en', 'ru'].flatMap((lang) =>
     [1440, 390].flatMap((width) =>
-      ['/resume', '/logs', '/projects'].flatMap((route) => [false, true].map((reduced) => ({ lang, width, route, reduced, cold: false }))),
+      ['/resume', '/projects'].flatMap((route) => [false, true].map((reduced) => ({ lang, width, route, reduced, cold: false }))),
     ),
   );
   configurations.push({ lang: 'en', width: 1440, route: '/resume', reduced: false, cold: true });
