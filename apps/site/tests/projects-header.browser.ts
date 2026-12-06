@@ -181,7 +181,7 @@ try {
   assert.equal(colors.buttonText, 'rgb(10, 10, 10)', 'filled-green controls need dark neutral text');
   await page.screenshot({ path: `${output}/home-1440.png`, fullPage: true });
   console.log('PASS home brand/footer/terminal/caret/button share green; filled-button text retains dark contrast');
-  for (const path of ['/', '/projects', projectPath, '/resume', '/logs']) {
+  for (const path of ['/', '/projects', projectPath, '/resume']) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(500);
     const unexpected = await page.evaluate(() => {
@@ -207,7 +207,7 @@ try {
   await page.waitForSelector('#terminal-input');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'mobile home has no overflow');
   await page.screenshot({ path: `${output}/home-390.png`, fullPage: true });
-  console.log('PASS rendered UI color audit: home, gallery, project page, Resume, logs; mobile home no overflow');
+  console.log('PASS rendered UI color audit: home, gallery, project page, Resume; mobile home no overflow');
 } finally {
   await browser.close();
 }

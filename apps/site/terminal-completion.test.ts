@@ -204,6 +204,23 @@ describe('terminal Tab completion', () => {
     expect(terminal.opened).toEqual(['/public/Begench-Geldyev-Resume.pdf', '/public/Begench-Geldyev-Resume.pdf']);
   });
 
+  test('does not advertise, complete or execute the disabled Logs command', () => {
+    const terminal = createTerminal();
+    terminal.setLine('help');
+    terminal.press('Enter');
+    expect(terminal.appended()).not.toContain('go to logs');
+
+    terminal.setLine('log');
+    terminal.pressTab();
+    expect(terminal.input.value).toBe('log');
+    expect(terminal.appended()).not.toContain('logs');
+
+    terminal.setLine('logs');
+    terminal.press('Enter');
+    expect(terminal.navigations).toEqual([]);
+    expect(terminal.appended()).toContain('The assistant is unavailable.');
+  });
+
   test('advertises resume in help and missing-target guidance', () => {
     const terminal = createTerminal();
     terminal.setLine('help');

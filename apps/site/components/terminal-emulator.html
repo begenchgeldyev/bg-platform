@@ -162,7 +162,6 @@
         row('cat [file]', 'read a file') +
         row('uptime', 'system uptime') +
         row('projects', 'go to projects') +
-        row('logs', 'go to logs') +
         row('open [github|linkedin|resume]', 'open link') +
         row('clear', 'clear terminal') +
         `</div>`
@@ -208,11 +207,6 @@
     projects() {
       setTimeout(() => (window.location.href = '/projects'), 300);
       return '<span class="text-primary-container/70 pl-2">Navigating to /projects...</span>';
-    },
-
-    logs() {
-      setTimeout(() => (window.location.href = '/logs'), 300);
-      return '<span class="text-primary-container/70 pl-2">Navigating to /logs...</span>';
     },
 
     open(args) {

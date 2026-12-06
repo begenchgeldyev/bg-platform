@@ -55,7 +55,7 @@ bun apps/site/tests/terminal-panel.browser.ts
 - `motion`: real native navigation/animation samples, EN/RU desktop/mobile, history,
   language, terminal, reduced motion, links/forms/downloads, admin exclusion.
   The project-list API has an explicit empty fixture because local Postgres is optional.
-  Existing missing `/api/logs` and favicon responses are recorded in the report.
+  Existing missing favicon responses are recorded in the report.
   Unsupported transitions are simulated by ignoring the opt-in CSS rule, **not** by
   claiming that current Chromium is an unsupported browser.
 - `hero`: actual scrambling, keyboard/mouse, persistent Escape pause, hover/focus,

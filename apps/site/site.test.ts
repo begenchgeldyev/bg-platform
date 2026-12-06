@@ -82,23 +82,28 @@ describe('canonical resume', () => {
   });
 });
 
-describe('Logs path heading', () => {
-  test.each([
-    { lang: 'en', loading: 'Fetching posts...', intro: 'Thoughts on life, technology, and engineering.' },
-    { lang: 'ru', loading: 'Загружаю посты...', intro: 'Мысли о жизни, технологиях и инженерии.' },
-  ] as const)('replaces the old introduction without removing the fetch state ($lang)', async ({ lang, loading, intro }) => {
-    const response = await renderPage('/logs', lang);
-    expect(response?.status).toBe(200);
-    const html = await (response as Response).text();
-    expect(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)).toHaveLength(1);
-    expect(html).toMatch(/<h1\b[^>]*>logs<\/h1>/);
-    const header = html.match(/<main\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)?(<header\b[\s\S]*?<\/header>)/)?.[1] ?? '';
-    expect(header).toMatch(/<span\b[^>]*aria-hidden="true"[^>]*>~\/<\/span>/);
-    for (const removed of ['[BLOG ACTIVE]', 'My_Reflections', intro]) expect(html).not.toContain(removed);
-    expect(html).toContain('curl -s /api/logs | jq .');
-    expect(html).toContain('id="logs-container"');
-    expect(html).toContain('hx-get="/api/logs"');
-    expect(html).toContain(loading);
+describe('disabled Logs', () => {
+  test.each(['en', 'ru'] as const)('does not render the page in production mode (%s)', async (lang) => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(await renderPage('/logs', lang)).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
+
+  test.each(['en', 'ru'] as const)('has no navigation link or prerender entry on enabled pages (%s)', async (lang) => {
+    for (const pathname of ['/', '/resume', '/projects']) {
+      const response = await renderPage(pathname, lang);
+      expect(response?.status).toBe(200);
+      const html = await (response as Response).text();
+      expect(html).not.toContain('href="/logs"');
+      const rules = html.match(/<script type="speculationrules">([\s\S]*?)<\/script>/)?.[1];
+      expect(rules).toBeDefined();
+      expect(JSON.parse(rules as string).prerender[0].where.href_matches).not.toContain('/logs');
+    }
   });
 });
 
@@ -147,7 +152,7 @@ describe('shared footer', () => {
     expect(homeFooter).toContain('data-copy-email="begenchgeldyev@gmail.com"');
     expect(homeFooter).toContain('id="email-copy-status"');
 
-    for (const pathname of ['/', '/resume', '/logs', '/projects']) {
+    for (const pathname of ['/', '/resume', '/projects']) {
       const response = await renderPage(pathname, lang);
       expect(response?.status).toBe(200);
       const html = await (response as Response).text();
@@ -238,8 +243,6 @@ describe('static document titles', () => {
     { pathname: '/', lang: 'ru', title: 'begenchgeldyev' },
     { pathname: '/resume', lang: 'en', title: 'resume — begench_geldyev@root:~$' },
     { pathname: '/resume', lang: 'ru', title: 'резюме — begench_geldyev@root:~$' },
-    { pathname: '/logs', lang: 'en', title: 'logs — begench_geldyev@root:~$' },
-    { pathname: '/logs', lang: 'ru', title: 'логи — begench_geldyev@root:~$' },
     { pathname: '/projects', lang: 'en', title: 'projects — begench_geldyev@root:~$' },
     { pathname: '/projects', lang: 'ru', title: 'проекты — begench_geldyev@root:~$' },
   ] as const)('renders a lowercase title for $pathname ($lang)', async ({ pathname, lang, title }) => {
@@ -264,14 +267,14 @@ describe('chrome translation', () => {
     const res = await renderPage('/resume', 'en');
     const html = await (res as Response).text();
     expect(html).toContain('>Projects<');
-    expect(html).toContain('>Logs<');
+    expect(html).not.toContain('>Logs<');
   });
 
   test('renders Russian navigation labels', async () => {
     const res = await renderPage('/resume', 'ru');
     const html = await (res as Response).text();
     expect(html).toContain('>Проекты<');
-    expect(html).toContain('>Логи<');
+    expect(html).not.toContain('>Логи<');
     expect(html).toContain('>Резюме<');
   });
 
@@ -365,12 +368,7 @@ describe('Terminal placement', () => {
       title: 'Example',
       contentHtml: '<main>Example</main>',
     });
-    for (const response of [
-      await renderPage('/resume', lang),
-      await renderPage('/logs', lang),
-      await renderPage('/projects', lang),
-      project,
-    ]) {
+    for (const response of [await renderPage('/resume', lang), await renderPage('/projects', lang), project]) {
       expect(response?.status).toBe(200);
       const html = await response?.text();
       const launcher = html?.match(/<button\b[^>]*data-terminal-launcher[^>]*>/)?.[0] ?? '';

@@ -9,7 +9,7 @@ const baseURL = process.env.SITE_URL || 'http://localhost:8614';
 const output =
   process.env.EVIDENCE_DIR || new URL('../../../.slim/deepwork/codebase-deepening/terminal-artifacts/browser/', import.meta.url).pathname;
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
 declare global {
   interface Window {
     askChat: AskChat;

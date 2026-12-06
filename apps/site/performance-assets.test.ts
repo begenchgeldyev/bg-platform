@@ -36,10 +36,10 @@ describe('route-scoped deferred htmx', () => {
   test.each(['development', 'production'])('%s routes in both languages', async (mode) => {
     await inMode(mode, async () => {
       for (const lang of ['en', 'ru'] as const) {
-        for (const path of ['/', '/resume', '/projects', '/logs']) {
+        for (const path of ['/', '/resume', '/projects']) {
           const html = await (await renderPage(path, lang))?.text();
           const scripts = html?.match(/<script\b[^>]*src="[^"]*htmx[^"]*"[^>]*>/g) ?? [];
-          if (path === '/projects' || path === '/logs') {
+          if (path === '/projects') {
             expect(scripts).toHaveLength(1);
             const script = scripts[0];
             if (!script) throw new Error(`Missing htmx script on ${path}`);
@@ -92,7 +92,7 @@ describe('content-addressed assets', () => {
     const hasTailwind = await Bun.file(join(import.meta.dir, 'public/assets/tailwind.css')).exists();
     await inMode('production', async () => {
       for (const lang of ['en', 'ru'] as const) {
-        for (const path of ['/', '/resume', '/projects', '/logs']) {
+        for (const path of ['/', '/resume', '/projects']) {
           const html = await (await renderPage(path, lang))?.text();
           const urls = await assetLinks(html ?? '');
           expect(urls.length).toBeGreaterThan(2);
