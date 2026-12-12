@@ -143,7 +143,32 @@ try {
         }
         const portrait = page.locator('.hero-portrait');
         await portrait.waitFor({ state: 'visible' });
+        const gazeRow = () =>
+          portrait.evaluate(async (el: Element) => {
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const percent = parseFloat(getComputedStyle(el).backgroundPositionY);
+            return Math.round((percent / 100) * 9);
+          });
         if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+          await page.evaluate(() => document.fonts.ready);
+          const box = await portrait.boundingBox();
+          assert.ok(box);
+          const x = box.x + box.width / 2;
+          const y = box.y + 39;
+          await page.mouse.move(x - 100, y);
+          assert.equal(await gazeRow(), 5, 'look left');
+          await page.mouse.move(x + 100, y + 100);
+          assert.equal(await gazeRow(), 2, 'look down and right');
+          await page.mouse.move(x + 100, y);
+          assert.equal(await gazeRow(), 1, 'look right');
+          await page.mouse.move(width - 5, 5);
+          assert.equal(await gazeRow(), 8, 'look up and right in the top-right corner of a wide window');
+          await page.mouse.move(5, 5);
+          assert.equal(await gazeRow(), 6, 'look up and left in the opposite corner');
+          assert.deepEqual(await portrait.boundingBox(), box);
+          await page.mouse.move(-1, -1);
+          assert.equal(await gazeRow(), 0, 'center on pointer exit');
+
           // A fractional size exposes rounding between frames even when the box stays still.
           const style = await page.addStyleTag({ content: '.hero-portrait { zoom: 1.1; animation-play-state: paused !important }' });
           const clip = await portrait.boundingBox();
@@ -155,12 +180,52 @@ try {
           assert.equal(await animation(), 'portrait-blink');
           assert.ok(beforeHair.equals(await page.screenshot({ clip: hair })), 'the portrait stays still above the eyes');
           assert.ok(!beforeBlink.equals(await page.screenshot({ clip })), 'the eyes blink');
+          const eyeX = clip.x + clip.width / 2;
+          const eyeY = clip.y + (clip.height * 39) / 64;
+          await page.mouse.move(eyeX + 24, eyeY);
+          assert.equal(await gazeRow(), 9, 'closed eyelids take priority');
+          await portrait.evaluate((el: Element) => el.getAnimations()[0].finish());
+          assert.equal(await gazeRow(), 1, 'reopen toward the latest mouse position');
+          assert.ok(beforeHair.equals(await page.screenshot({ clip: hair })), 'the portrait stays still while looking right');
+          await page.mouse.move(eyeX, eyeY);
+          assert.equal(await gazeRow(), 0, 'center over eyes');
+          await page.mouse.move(eyeX - 24, eyeY);
           await page.emulateMedia({ reducedMotion: 'reduce' });
           assert.equal(await animation(), 'none');
           await style.evaluate((el: Element) => el.remove());
           await actions.first().hover();
+          assert.equal(await gazeRow(), 0, 'stay centered with reduced motion');
           assert.equal(await actions.first().evaluate((el: Element) => getComputedStyle(el).transform), 'none');
           await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+          await page.setViewportSize({ width, height: 480 });
+          await page.mouse.move(x - 80, y);
+          assert.equal(await gazeRow(), 5);
+          await page.evaluate(() => window.scrollTo(0, 80));
+          assert.equal(await gazeRow(), 4, 'look down-left after scroll');
+          await page.setViewportSize({ width: width - 320, height: 480 });
+          assert.equal(await gazeRow(), 2, 'look down-right after resize');
+          await page.setViewportSize({ width, height: 1000 });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.goto('/projects/1');
+          await page.goBack();
+          await page.mouse.move(x + 120, y);
+          assert.equal(await gazeRow(), 1, 'track after returning home');
+
+          await page.route('**/hero-gaze.png*', (route) => route.abort(), { times: 1 });
+          await page.reload();
+          await page.mouse.move(x - 120, y);
+          assert.equal(await gazeRow(), 0);
+          assert.match(await portrait.evaluate((el: Element) => getComputedStyle(el).backgroundImage), /hero-portrait\.png/);
+        } else {
+          await page.touchscreen.tap(10, 300);
+          assert.equal(await gazeRow(), 0, 'ignore touch input');
+          const box = await portrait.boundingBox();
+          assert.ok(box);
+          await page.mouse.move(width - 10, box.y + box.height * 0.6);
+          assert.equal(await gazeRow(), 1, 'an attached mouse works even when touch is primary');
+          await page.touchscreen.tap(10, 300);
+          assert.equal(await gazeRow(), 1, 'a tap does not clear mouse tracking');
         }
         assert.equal(await page.locator('#terminal-wrap').getByText('stack:', { exact: true }).count(), 0);
         const button = page.locator('[data-copy-email]');
