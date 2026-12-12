@@ -1,5 +1,6 @@
-import { Container, db, ProjectsRepository, projectAccess } from '@bg/core';
+import { Container, canAccess, db, MetricsRepository, ProjectsRepository, projectAccess, resolveEmail } from '@bg/core';
 import { AdminController } from './admin/admin.controller';
+import { MetricsController } from './admin/metrics.controller';
 import { AskController } from './ask/ask.controller';
 import { createAskModel } from './ask/model-config';
 import { loadResumeText } from './ask/resume-knowledge';
@@ -25,6 +26,16 @@ container.registerFactory(AdminController, (c) => {
     projectAccess,
   });
 });
+
+container.registerFactory(
+  MetricsController,
+  () =>
+    new MetricsController({
+      metrics: new MetricsRepository(db),
+      canRead: async (req) => Boolean(resolveEmail(req)) && canAccess(req, { actions: 'read', resource: 'metrics' }),
+      rateLimiter: createRateLimiter({ limit: 120, windowMs: 60_000 }),
+    }),
+);
 
 container.registerFactory(AskController, (c) => {
   return new AskController({

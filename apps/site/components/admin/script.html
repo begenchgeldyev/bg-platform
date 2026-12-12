@@ -31,19 +31,11 @@
   }
 
   const projectsDataEl = document.getElementById('admin-projects-data');
-  const iconsDataEl = document.getElementById('admin-icons-data');
   let projects = [];
   try {
     projects = projectsDataEl ? JSON.parse(projectsDataEl.textContent || '[]') : [];
   } catch (err) {
     console.error('Failed to parse admin projects JSON', err);
-  }
-
-  let projectIcons = [];
-  try {
-    projectIcons = iconsDataEl ? JSON.parse(iconsDataEl.textContent || '[]') : [];
-  } catch (err) {
-    console.error('Failed to parse admin icons JSON', err);
   }
 
   const limitsDataEl = document.getElementById('admin-limits-data');
@@ -55,7 +47,6 @@
   }
   let edits;
   let currentProjectId = null;
-  let currentIcon = null;
   let currentImage = '';
   let inFlight = false;
 
@@ -73,10 +64,36 @@
   const formTags = document.getElementById('admin-form-tags');
   const tagsPreview = document.getElementById('admin-tags-preview');
   const formContent = document.getElementById('admin-form-content');
+  const sourceButton = document.getElementById('admin-brief-source');
+  const previewButton = document.getElementById('admin-brief-preview');
+  const frame = document.getElementById('admin-brief-frame');
+
+  function showBrief(preview) {
+    sourceButton.setAttribute('aria-pressed', String(!preview));
+    previewButton.setAttribute('aria-pressed', String(preview));
+    formContent.hidden = preview;
+    frame.hidden = !preview;
+    if (!preview) {
+      frame.removeAttribute('srcdoc');
+      return;
+    }
+    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"]'), (link) => link.outerHTML).join('');
+    const draft = document.createElement('template');
+    draft.innerHTML = formContent.value.trim() || document.getElementById('admin-brief-empty').innerHTML;
+    for (const link of draft.content.querySelectorAll('a, area')) {
+      link.removeAttribute('href');
+      link.removeAttribute('xlink:href');
+    }
+    frame.srcdoc = `<!doctype html><html lang="en" class="dark"><head>
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+      ${styles}</head><body class="bg-background p-4 ${frame.dataset.briefClasses}">${draft.innerHTML}</body></html>`;
+  }
+
+  onAction(sourceButton, () => showBrief(false));
+  onAction(previewButton, () => showBrief(true));
+
   const formGithubUrl = document.getElementById('admin-form-github-url');
   const formLiveUrl = document.getElementById('admin-form-live-url');
-  const iconGrid = document.getElementById('admin-icon-grid');
-  const selectedIconText = document.getElementById('admin-selected-icon-text');
 
   const photoInput = document.getElementById('admin-photo-input');
   const photoPreviewImg = document.getElementById('admin-photo-preview-img');
@@ -148,63 +165,6 @@
     }
   }
 
-  function updateIconSelector() {
-    if (!iconGrid || !selectedIconText) return;
-    selectedIconText.textContent = currentIcon || 'Automatic';
-
-    const buttons = iconGrid.querySelectorAll('[data-icon-val]');
-    buttons.forEach((btn) => {
-      const val = btn.dataset.iconVal;
-      const isSelected = (!currentIcon && val === '') || (currentIcon && val === currentIcon);
-      if (isSelected) {
-        btn.className =
-          'flex flex-col items-center justify-center p-2 border border-primary-container/60 bg-primary-container/10 text-primary cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-outline/60';
-      } else {
-        btn.className =
-          'flex flex-col items-center justify-center p-2 border border-outline-variant/30 bg-surface/40 text-on-surface-variant hover:border-outline-variant/80 hover:text-white cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-outline/60';
-      }
-    });
-  }
-
-  function renderIconGrid() {
-    if (!iconGrid) return;
-    iconGrid.innerHTML = '';
-
-    const autoBtn = document.createElement('button');
-    autoBtn.type = 'button';
-    autoBtn.dataset.iconVal = '';
-    autoBtn.title = 'Automatic (inferred from name and description)';
-    autoBtn.innerHTML = `
-      <span class="material-symbols-outlined text-lg" aria-hidden="true">auto_awesome</span>
-      <span class="text-[9px] font-mono uppercase tracking-tighter mt-1 truncate w-full text-center">Auto</span>
-    `;
-    onAction(autoBtn, () => {
-      if (inFlight) return;
-      currentIcon = null;
-      updateIconSelector();
-    });
-    iconGrid.appendChild(autoBtn);
-
-    projectIcons.forEach((iconName) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.iconVal = iconName;
-      btn.title = iconName;
-      btn.innerHTML = `
-        <span class="material-symbols-outlined text-lg" aria-hidden="true">${escapeHtml(iconName)}</span>
-        <span class="text-[9px] font-mono uppercase tracking-tighter mt-1 truncate w-full text-center">${escapeHtml(iconName)}</span>
-      `;
-      onAction(btn, () => {
-        if (inFlight) return;
-        currentIcon = iconName;
-        updateIconSelector();
-      });
-      iconGrid.appendChild(btn);
-    });
-
-    updateIconSelector();
-  }
-
   function renderProjectList() {
     if (!projectListEl || !projectCountEl) return;
     projectCountEl.textContent = String(projects.length);
@@ -236,17 +196,13 @@
         item.disabled = true;
       }
 
-      const iconName = proj.icon || 'terminal';
       const statusBadge = proj.isHidden
         ? `<span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 border border-amber-500/40 bg-amber-500/10 text-amber-400">Hidden</span>`
         : `<span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 border border-outline-variant/50 bg-surface-container/60 text-outline">Published</span>`;
 
       item.innerHTML = `
         <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="material-symbols-outlined text-base text-on-surface-variant flex-shrink-0" aria-hidden="true">${escapeHtml(iconName)}</span>
-            <span class="font-mono text-xs font-bold text-white truncate uppercase">${escapeHtml(proj.name)}</span>
-          </div>
+          <span class="min-w-0 font-mono text-xs font-bold text-white truncate uppercase">${escapeHtml(proj.name)}</span>
           <div class="flex-shrink-0">
             ${statusBadge}
           </div>
@@ -279,14 +235,14 @@
 
     currentProjectId = proj.id;
     edits = createProjectEdits({ project: proj, limits });
-    currentIcon = proj.icon || null;
     currentImage = proj.image || '';
 
     if (formName) formName.value = proj.name || '';
     if (formHidden) formHidden.checked = Boolean(proj.isHidden);
     if (formDescription) formDescription.value = proj.description || '';
     if (formTags) formTags.value = (proj.tags || []).join(', ');
-    if (formContent) formContent.value = proj.content || '';
+    formContent.value = proj.content || '';
+    showBrief(false);
     resetDestination(formGithubUrl, proj.githubUrl);
     resetDestination(formLiveUrl, proj.liveUrl);
 
@@ -303,7 +259,6 @@
 
     updateTagsPreview();
     updatePhotoPreview();
-    updateIconSelector();
     renderProjectList();
     clearStatus();
   }
@@ -311,14 +266,14 @@
   function selectNewProject() {
     currentProjectId = null;
     edits = createProjectEdits({ project: null, limits });
-    currentIcon = null;
     currentImage = '';
 
     if (formName) formName.value = '';
     if (formHidden) formHidden.checked = false;
     if (formDescription) formDescription.value = '';
     if (formTags) formTags.value = '';
-    if (formContent) formContent.value = '';
+    formContent.value = '';
+    showBrief(false);
     resetDestination(formGithubUrl, null);
     resetDestination(formLiveUrl, null);
 
@@ -335,7 +290,6 @@
 
     updateTagsPreview();
     updatePhotoPreview();
-    updateIconSelector();
     renderProjectList();
     clearStatus();
     if (formName) formName.focus();
@@ -484,7 +438,6 @@
       description: formDescription?.value?.trim() || null,
       content: formContent?.value?.trim() || null,
       tags: tags,
-      icon: currentIcon,
       image: currentImage || null,
       isHidden: Boolean(formHidden?.checked),
       githubUrl: formGithubUrl?.value?.trim() || null,
@@ -606,7 +559,6 @@
     onAction(logoutBtn, handleLogout);
   }
 
-  renderIconGrid();
   renderProjectList();
   if (projects.length > 0) {
     selectProject(projects[0].id);

@@ -13,7 +13,8 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/admin/metrics" class="px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-primary hover:underline">Metrics</a>
       <a
         href="/projects"
         class="border border-outline-variant/40 hover:border-outline px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant hover:text-white transition-colors cursor-pointer flex items-center gap-1.5">
@@ -191,17 +192,6 @@
             <div id="admin-tags-preview" class="flex flex-wrap gap-2 pt-1 min-h-[24px]"></div>
           </div>
 
-          <!-- Icon Selector -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="block font-mono text-[11px] uppercase tracking-[0.18em] text-on-surface-variant">Icon Selector</label>
-              <span id="admin-selected-icon-text" class="font-mono text-[11px] text-outline uppercase font-bold">Automatic</span>
-            </div>
-            <div id="admin-icon-grid" class="grid grid-cols-3 sm:grid-cols-7 gap-2 p-3 border border-outline-variant/40 bg-[#050505]">
-              <!-- Dynamically populated from script.html -->
-            </div>
-          </div>
-
           <!-- Photo Upload & Preview -->
           <div class="space-y-2">
             <div class="flex items-center justify-between">
@@ -246,11 +236,16 @@
 
           <!-- Full Text Content (HTML Code Area) -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap gap-2 items-center justify-between">
               <label for="admin-form-content" class="block font-mono text-[11px] uppercase tracking-[0.18em] text-on-surface-variant">
-                Full Brief (HTML Source)
+                Full Brief
               </label>
-              <span class="font-mono text-[10px] text-outline-variant">Raw HTML format</span>
+              <div role="group" aria-label="Full Brief display" class="inline-flex border border-outline-variant/50 text-xs">
+                <button type="button" id="admin-brief-source" aria-pressed="true" aria-controls="admin-form-content"
+                  class="px-3 py-2 text-on-surface-variant hover:text-white aria-pressed:text-primary aria-pressed:bg-primary/10">HTML source</button>
+                <button type="button" id="admin-brief-preview" aria-pressed="false" aria-controls="admin-brief-frame"
+                  class="px-3 py-2 text-on-surface-variant hover:text-white aria-pressed:text-primary aria-pressed:bg-primary/10">Preview</button>
+              </div>
             </div>
             <textarea
               id="admin-form-content"
@@ -259,6 +254,9 @@
               spellcheck="false"
               placeholder="<p>Detailed architecture, system design, and implementation notes...</p>"
               class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-xs leading-relaxed text-on-surface p-4 outline-none resize-y transition-all"></textarea>
+            <template id="admin-brief-empty">{{emptyBrief}}</template>
+            <iframe id="admin-brief-frame" title="Full Brief preview" sandbox="allow-same-origin" hidden
+              data-brief-classes="{{briefClasses}}" class="w-full h-72 border border-outline-variant/50 bg-surface-container-lowest"></iframe>
           </div>
 
           <!-- Actions Bar -->
@@ -296,6 +294,5 @@
 </main>
 
 <script id="admin-projects-data" type="text/plain">{{ projectsJson }}</script>
-<script id="admin-icons-data" type="text/plain">{{ iconsJson }}</script>
 <script id="admin-limits-data" type="text/plain">{{ limitsJson }}</script>
 {{ script }}

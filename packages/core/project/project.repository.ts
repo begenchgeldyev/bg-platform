@@ -1,8 +1,10 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, getTableColumns } from 'drizzle-orm';
 import { Injectable } from '../DIContainer';
 import { type Db, projects } from '../db';
 
-export type Project = typeof projects.$inferSelect;
+// Keep the legacy column available to the previous app during a rolling deploy.
+const { icon: _icon, ...projectFields } = getTableColumns(projects);
+export type Project = Omit<typeof projects.$inferSelect, 'icon'>;
 
 export type ProjectInput = {
   name: string;
@@ -12,7 +14,6 @@ export type ProjectInput = {
   githubUrl: string | null;
   liveUrl: string | null;
   isHidden: boolean;
-  icon: string | null;
   tags: string[];
 };
 
@@ -22,19 +23,19 @@ export class ProjectsRepository {
 
   list({ includeHidden }: { includeHidden: boolean }): Promise<Project[]> {
     return this.db
-      .select()
+      .select(projectFields)
       .from(projects)
       .where(includeHidden ? undefined : eq(projects.isHidden, false))
       .orderBy(desc(projects.createdAt));
   }
 
   async findById(id: number): Promise<Project | null> {
-    const [project] = await this.db.select().from(projects).where(eq(projects.id, id)).limit(1);
+    const [project] = await this.db.select(projectFields).from(projects).where(eq(projects.id, id)).limit(1);
     return project ?? null;
   }
 
   async create(input: ProjectInput): Promise<Project> {
-    const [project] = await this.db.insert(projects).values(input).returning();
+    const [project] = await this.db.insert(projects).values(input).returning(projectFields);
     if (!project) {
       throw new Error('Inserting a project returned no row');
     }
@@ -50,7 +51,7 @@ export class ProjectsRepository {
         updatedAt: new Date(),
       })
       .where(eq(projects.id, id))
-      .returning();
+      .returning(projectFields);
 
     return updated ?? null;
   }

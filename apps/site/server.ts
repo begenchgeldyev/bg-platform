@@ -1,5 +1,6 @@
 import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
+import { MetricsController } from './admin/metrics.controller';
 import { container } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
@@ -36,11 +37,14 @@ Bun.serve({
         return Response.json({ title: randomTitle });
       },
       '/projects': {
-        GET: (req) => container.resolve(ProjectController).get(req),
-        POST: (req) => container.resolve(ProjectController).post(req),
+        GET: (req: Request) => container.resolve(ProjectController).get(req),
+        POST: (req: Request) => container.resolve(ProjectController).post(req),
       },
       '/contributions': {
         GET: (req: Request) => container.resolve(ContributionsController).get(req),
+      },
+      '/views': {
+        POST: (req: Request, server: Server<undefined>) => container.resolve(MetricsController).view(req, clientIp(req, server)),
       },
       '/auth/login': {
         POST: (req: Request, server: Server<undefined>) => container.resolve(AuthController).login(req, clientIp(req, server)),
@@ -60,6 +64,10 @@ Bun.serve({
     }),
     {
       '/assets/ask-chat.js': (req: Request) => serveClientBundle(req, askChatBundle),
+      '/admin/metrics': {
+        GET: (req: Request) => container.resolve(MetricsController).page(req),
+        HEAD: (req: Request) => container.resolve(MetricsController).page(req),
+      },
       '/admin': {
         GET: (req: Request) => container.resolve(AdminController).page(req),
       },
@@ -70,7 +78,9 @@ Bun.serve({
     const { pathname } = new URL(req.url);
 
     if (pathname.startsWith('/public/')) {
-      return servePublicAsset(pathname, req);
+      const asset = await servePublicAsset(pathname, req);
+      if (asset.headers.get('content-type') === 'application/pdf') container.resolve(MetricsController).recordPdf(req, asset);
+      return asset;
     }
 
     if (pathname.startsWith('/assets/ask-chat.')) {

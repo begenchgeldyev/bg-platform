@@ -11,7 +11,7 @@ The owner's professional summary for prospective employers, presented as a web p
 _Avoid_: CV, curriculum vitae
 
 **Project**:
-One entry in the portfolio catalog: a name, and optionally a description, a body, an image, an icon, tags, a GitHub repository link and a Live app link. Only the name is required.
+One entry in the portfolio catalog: a name, and optionally a description, a body, an image, tags, a GitHub repository link and a Live app link. Only the name is required.
 _Avoid_: entry, portfolio entry, work, works, item
 
 **GitHub repository link**:
@@ -29,13 +29,9 @@ _Avoid_: unpublished, draft, private, visibility (as a stored property)
 The picture on a project's card and page, stored with the project as a data URL.
 _Avoid_: photo, thumbnail, cover, screenshot
 
-**Icon**:
-The Material Symbol name stored on a project. When it is empty the icon is Automatic: guessed from the project's name and description when the page is rendered.
-_Avoid_: logo, glyph, symbol
-
 **Site icon**:
-The portrait identifying the site in browser tabs and bookmarks, distinct from a project's Icon.
-_Avoid_: project icon (when referring to the site), logo
+The portrait identifying the site in browser tabs and bookmarks.
+_Avoid_: logo
 
 **Tags**:
 Free-text labels on a project, stored on the project itself and shown on its card.

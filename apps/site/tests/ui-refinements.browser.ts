@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import type { Project } from '@bg/core';
 import { AdminController } from '../admin/admin.controller';
+import { MetricsController } from '../admin/metrics.controller';
 import { ProjectController, type ProjectControllerRepository } from '../project/project.controller';
 import { renderPage, servePublicAsset } from '../site';
 
@@ -13,7 +14,6 @@ const base: Project = {
   description: 'A project with optional destinations.',
   content: '<p>Project content.</p>',
   image: null,
-  icon: null,
   tags: [],
   isHidden: false,
   githubUrl: 'https://github.com/example/project',
@@ -40,11 +40,25 @@ const repository: ProjectControllerRepository = {
 const visitor = new ProjectController(repository, async () => 'visitor');
 const owner = new ProjectController(repository, async () => 'editor');
 const admin = new AdminController({ projectsRepository: repository, projectAccess: async () => 'editor' });
+const metrics = new MetricsController({
+  canRead: async () => true,
+  rateLimiter: { take: () => ({ ok: true }) },
+  metrics: {
+    record: async () => {},
+    list: async (from, to) => [
+      { day: from, path: '/', hits: 17, projectName: null },
+      { day: to, path: '/projects/1', hits: 4, projectName: base.name },
+      { day: to, path: '/resume.pdf', hits: 2, projectName: null },
+    ],
+  },
+});
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/admin/metrics') return metrics.page(req);
+    if (url.pathname === '/api/views') return metrics.view(req, 'fixture');
     if (req.method !== 'GET') return new Response(null, { status: 405 });
     if (url.pathname.startsWith('/public/')) return servePublicAsset(url.pathname);
     if (url.pathname === '/admin') return admin.page(req);
@@ -194,6 +208,21 @@ try {
       await route.fulfill({ status: 200, json: { project: { ...base, ...payload } } });
     });
     await page.goto('/admin');
+    assert.equal(await page.locator('#admin-icon-grid, #admin-project-list .material-symbols-outlined').count(), 0);
+    assert.equal(await page.locator('#admin-project-list button').count(), projects.length);
+    await page.getByRole('link', { name: 'Metrics' }).click();
+    assert.deepEqual(await page.locator('dd').allTextContents(), ['21', '2']);
+    assert.equal(await page.locator('tbody tr').count(), 7);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.getByRole('link', { name: '30 days' }).press('Enter');
+    await page.waitForURL('**/admin/metrics?days=30');
+    await page.locator('summary').click();
+    assert.equal(await page.locator('tbody tr').count(), 30);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('main a[href="/admin"]').click();
+    await page.locator('#admin-project-list button').first().waitFor();
+    console.log('PASS Metrics navigation, daily totals and 30-day mobile layout');
     const github = page.locator('#admin-form-github-url');
     const live = page.locator('#admin-form-live-url');
     const save = page.locator('#admin-save-btn');
@@ -238,6 +267,7 @@ try {
     await live.fill(cyrillicUrl);
     await save.click();
     await page.waitForFunction(() => document.getElementById('admin-editor-status')?.textContent?.includes('saved successfully'));
+    assert.ok(!Object.hasOwn(saves[0], 'icon'));
     assert.equal(saves[1].liveUrl, cyrillicUrl, 'valid encoded Cyrillic is saved without decoding or normalization');
     await github.fill('');
     await live.fill('');

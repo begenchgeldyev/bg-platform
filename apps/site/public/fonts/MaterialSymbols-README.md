@@ -14,7 +14,7 @@ https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&icon_names=ad
 SHA-256: `9b6f9383766d6062803129284396236e4a7e35b66874c44a1afcdee038ec15f2`
 
 All 38 names above shape to one nonzero glyph, including every static icon in
-`apps/site` and every option in `project/project-icons.ts`. When adding an icon,
+`apps/site`. When adding an icon,
 add its name to the sorted `icon_names` query, download the returned font, and
 verify the complete set again. Do not clip icon spans to conceal missing ligatures.
 

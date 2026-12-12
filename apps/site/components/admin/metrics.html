@@ -1,0 +1,37 @@
+<main class="max-w-7xl mx-auto px-5 sm:px-8 py-10">
+  <a href="/admin" class="text-sm text-on-surface-variant hover:text-primary">← Admin</a>
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-outline-variant/60">
+    <h1 class="font-bold text-2xl">Site metrics</h1>
+    <nav aria-label="Reporting period" class="flex border border-outline-variant/50 text-sm">
+      <a href="/admin/metrics" aria-current="{{week}}" class="px-4 py-2 hover:underline aria-[current=true]:bg-primary/10 aria-[current=true]:text-primary">7 days</a>
+      <a href="/admin/metrics?days=30" aria-current="{{month}}" class="px-4 py-2 hover:underline aria-[current=true]:bg-primary/10 aria-[current=true]:text-primary">30 days</a>
+    </nav>
+  </div>
+  <div class="grid lg:grid-cols-3 gap-10 mt-8">
+    <section class="lg:col-span-2 min-w-0" aria-label="Traffic">
+      <dl class="flex gap-8 sm:gap-16 text-sm text-on-surface-variant">
+        <div><dt>Page views</dt><dd class="mt-2 text-3xl font-bold text-primary">{{total}}</dd></div>
+        <div><dt>Resume PDF requests</dt><dd class="mt-2 text-3xl font-bold text-on-surface">{{downloads}}</dd></div>
+      </dl>
+      <figure class="mt-8">
+        <figcaption class="flex justify-between gap-2 text-sm mb-3">Daily page views <span class="text-on-surface-variant">UTC</span></figcaption>
+        <div aria-hidden="true" class="h-52 flex gap-1 sm:gap-2 border-b border-outline-variant">{{bars}}</div>
+        <div class="flex justify-between text-xs text-on-surface-variant mt-2"><span>{{first}}</span><span>{{last}}</span></div>
+      </figure>
+      <details class="mt-6 text-sm">
+        <summary class="cursor-pointer hover:text-primary py-2">Daily totals</summary>
+        <table class="w-full text-right"><thead><tr class="text-on-surface-variant">
+          <th scope="col" class="text-left py-2">Date</th><th scope="col">Views</th><th scope="col">Resume PDF</th>
+        </tr></thead><tbody>{{days}}</tbody></table>
+      </details>
+    </section>
+    <section class="min-w-0">
+      <h2 class="font-bold mb-4">Top pages</h2>
+      <ol class="text-sm">{{ranking}}</ol>
+    </section>
+  </div>
+  <p class="mt-10 border-t border-outline-variant/40 pt-5 text-xs leading-6 text-on-surface-variant">
+    Views count public pages opened in a browser with JavaScript enabled. Repeat visits count.
+    PDF requests include opening the Resume in a browser. Today’s totals are still changing.
+  </p>
+</main>

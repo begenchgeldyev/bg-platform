@@ -10,7 +10,6 @@ const initial = {
   content: '<p>Saved</p>',
   image: null,
   isHidden: false,
-  icon: 'database',
   tags: ['Bun'],
 };
 

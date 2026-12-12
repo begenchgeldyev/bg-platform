@@ -18,7 +18,6 @@ const initial: Project = {
   githubUrl: null,
   liveUrl: null,
   isHidden: false,
-  icon: 'database',
   tags: ['Bun'],
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
@@ -118,6 +117,38 @@ async function status(page: Page, surface: 'admin' | 'inline', text: string) {
 }
 
 try {
+  await check('Admin previews unsaved HTML in isolation and returns to source without saving', async () => {
+    const f = await fixture('admin');
+    try {
+      const source = f.page.locator('#admin-form-content');
+      const draft = '<p>Draft <a href="/resume">Resume</a></p><script>parent.document.title="executed"</script>';
+      await source.fill(draft);
+      await f.page.locator('#admin-brief-preview').click();
+      const preview = f.page.frameLocator('#admin-brief-frame');
+      await preview.getByText('Resume', { exact: true }).waitFor();
+      assert.equal(await source.isVisible(), false);
+      assert.equal(await preview.locator('a').evaluate((node) => getComputedStyle(node).color), 'rgb(0, 255, 65)');
+      assert.notEqual(await f.page.title(), 'executed');
+      const link = preview.locator('a');
+      await link.click();
+      assert.equal(await link.getAttribute('href'), null);
+      assert.equal(await preview.getByRole('link').count(), 0);
+      assert.equal(await preview.locator('p').textContent(), 'Draft Resume');
+      await f.page.locator('#admin-brief-source').press('Enter');
+      assert.equal(await source.inputValue(), draft);
+      await source.fill('');
+      await f.page.locator('#admin-brief-preview').press('Space');
+      await preview.getByText('No detailed notes attached yet.').waitFor();
+      await f.page.locator('[data-project-id="8"]').click();
+      assert.equal(await source.isVisible(), true);
+      assert.equal(await source.inputValue(), initial.content);
+      assert.equal(f.requests.length, 0);
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.page.close();
+    }
+  });
+
   for (const mode of ['network', 'malformed', 'http']) {
     await check(`inline ${mode} save failure keeps draft/focus and Enter retries once`, async () => {
       const f = await fixture('inline');

@@ -1,5 +1,4 @@
 import type { ProjectInput } from '@bg/core';
-import { PROJECT_ICONS } from './project-icons';
 import { PROJECT_URL_MAX_CHARS, parseProjectUrl } from './project-links';
 
 export const PROJECT_LIMITS = {
@@ -85,12 +84,6 @@ function parseImage(value: unknown): ParseResult<string | null> {
   return { ok: true, value: image };
 }
 
-function parseIcon(value: unknown): ParseResult<string | null> {
-  if (value === undefined || value === null || value === '') return { ok: true, value: null };
-  if (typeof value === 'string' && (PROJECT_ICONS as readonly string[]).includes(value)) return { ok: true, value };
-  return { ok: false, error: 'unknown icon' };
-}
-
 function parseTags(value: unknown): ParseResult<string[]> {
   if (value === undefined) return { ok: true, value: [] };
   if (!Array.isArray(value) || value.some((tag) => typeof tag !== 'string')) return { ok: false, error: 'tags must be a list' };
@@ -128,8 +121,6 @@ export function parseNewProject(body: unknown): ParseResult<ProjectInput> {
   if (!content.ok) return content;
   const image = parseImage(read(record, 'image'));
   if (!image.ok) return image;
-  const icon = parseIcon(read(record, 'icon'));
-  if (!icon.ok) return icon;
   const tags = parseTags(read(record, 'tags'));
   if (!tags.ok) return tags;
   const isHidden = parseIsHidden(read(record, 'isHidden'));
@@ -147,7 +138,6 @@ export function parseNewProject(body: unknown): ParseResult<ProjectInput> {
       content: content.value,
       image: image.value,
       isHidden: isHidden.value,
-      icon: icon.value,
       tags: tags.value,
       githubUrl: githubUrl.value,
       liveUrl: liveUrl.value,
@@ -183,12 +173,6 @@ export function parseProjectChanges(body: unknown): ParseResult<Partial<ProjectI
     const image = parseImage(read(record, 'image'));
     if (!image.ok) return image;
     changes.image = image.value;
-  }
-
-  if (Object.hasOwn(record, 'icon')) {
-    const icon = parseIcon(read(record, 'icon'));
-    if (!icon.ok) return icon;
-    changes.icon = icon.value;
   }
 
   if (Object.hasOwn(record, 'tags')) {

@@ -29,6 +29,13 @@
       "when": 1794749203680,
       "tag": "0003_oval_lady_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797057289331,
+      "tag": "0004_daily_metrics",
+      "breakpoints": true
     }
   ]
 }
