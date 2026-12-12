@@ -13,8 +13,10 @@ const output = process.env.EVIDENCE_DIR || `${process.cwd()}/.slim/deepwork/code
 const executablePath = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
 await mkdir(output, { recursive: true });
 
-const PANTHEON = '/public/projects/pantheon-pixel';
+const PANTHEON_DETAIL = '/public/projects/pantheon';
+const PANTHEON = `${PANTHEON_DETAIL}-pixel`;
 const PLATFORM = '/public/projects/bg-platform-pixel';
+const DETAIL_MOTION_URL = /\/public\/projects\/(?:pantheon|bg-platform|interpreter)-wide-motion\.webp$/;
 
 const browser = await chromium.launch({ executablePath, headless: true });
 const checks: { name: string; passed: boolean; data?: unknown; error?: string }[] = [];
@@ -113,7 +115,8 @@ async function openPage(context: BrowserContext) {
 function motionRequests(page: BrowserPage) {
   const urls: string[] = [];
   page.on('request', (request: { url(): string }) => {
-    if (/-motion-\d+\.webp/.test(request.url())) urls.push(request.url());
+    const url = request.url();
+    if (/-motion-480\.webp$/.test(url) || DETAIL_MOTION_URL.test(url)) urls.push(url);
   });
   return urls;
 }
@@ -142,7 +145,9 @@ async function probe(page: BrowserPage, kind: 'card' | 'detail') {
         playState: animation.playState,
       })),
       running: Boolean(scene?.getAttribute('src') && !scene.hidden && scene.naturalWidth > 0),
-      scene: scene ? { src: scene.getAttribute('src'), width: scene.naturalWidth, hidden: scene.hidden } : null,
+      scene: scene
+        ? { src: scene.getAttribute('src'), width: scene.naturalWidth, height: scene.naturalHeight, hidden: scene.hidden }
+        : null,
       overlayNodes: frame.querySelectorAll('[data-image-motion-layer], canvas, svg').length,
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       image: {
@@ -505,7 +510,13 @@ try {
       assert.ok(active?.running, 'visible project image must run');
       assert.equal(active?.mode, 'page');
       assert.equal(active?.afterAnimation, 'none');
-      assert.ok(active?.scene?.src?.endsWith('-motion-960.webp'));
+      assert.equal(active.scene?.src, `${PANTHEON_DETAIL}-wide-motion.webp`);
+      assert.equal(new URL(active.image.currentSrc).pathname, `${PANTHEON_DETAIL}-wide.webp`);
+      assert.equal(
+        await page.locator('button[data-project-motion-toggle]').count(),
+        0,
+        'active project pages must not render a pause button',
+      );
       await page.evaluate(() => document.querySelector('[data-project-preview]')?.scrollIntoView({ block: 'center' }));
       await page.waitForTimeout(420);
       await page.screenshot({ path: shot('detail-active-1440') });
@@ -522,7 +533,7 @@ try {
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await waitForAttr(page, 'detail', null);
-      assert.equal((await probe(page, 'detail'))?.running, false, 'hidden document must stop the sweep');
+      assert.equal((await probe(page, 'detail'))?.running, false, 'hidden document must stop the animated scene');
       await page.evaluate(() => {
         Reflect.deleteProperty(document, 'visibilityState');
         document.dispatchEvent(new Event('visibilitychange'));
@@ -550,6 +561,39 @@ try {
       assertIdle(await probe(page, 'detail'), null);
       assert.equal(requests.length, 0);
       await page.screenshot({ path: shot('detail-reduced-1440') });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await waitForAttr(page, 'detail', 'active');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await waitForAttr(page, 'detail', null);
+      assertIdle(await probe(page, 'detail'), null);
+      assert.equal(requests.length, 1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await check('a failed detail scene keeps the static artwork without retrying', async () => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+    const page = await openPage(context);
+    const requests = motionRequests(page);
+    await context.route('**/projects/4', (route: BrowserRoute) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: detailHtml }),
+    );
+    await page.route(DETAIL_MOTION_URL, (route: BrowserRoute) => route.fulfill({ contentType: 'image/webp', body: 'invalid WebP' }));
+    try {
+      await Promise.all([
+        page.waitForResponse((response: { url(): string }) => DETAIL_MOTION_URL.test(response.url())),
+        page.goto('/projects/4', { waitUntil: 'domcontentloaded' }),
+      ]);
+      await waitForAttr(page, 'detail', 'ready');
+      const state = assertIdle(await probe(page, 'detail'), 'ready');
+      assert.ok(state.image.naturalWidth > 0);
+      assert.equal(state.image.visibility, 'visible');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await waitForAttr(page, 'detail', null);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await waitForAttr(page, 'detail', 'ready');
+      assert.equal(requests.length, 1);
     } finally {
       await context.close();
     }
@@ -705,7 +749,7 @@ try {
       assert.equal(state.attr, null);
       assert.equal(state.animations, 0);
       assert.equal(state.loaded, true);
-      assert.equal(state.src, `${PANTHEON}.png`);
+      assert.equal(state.src, `${PANTHEON_DETAIL}-wide.webp`);
       await page.screenshot({ path: shot('detail-nojs-1440') });
       await page.goto('/projects', { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-project-loading]');
@@ -721,15 +765,16 @@ try {
       await check(`${name} ${surface} renders changing scene pixels without CSS animation`, async () => {
         const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
         const page = await openPage(context);
-        const base = `/public/projects/${name}-pixel`;
+        const detailBase = `/public/projects/${name}`;
+        const sourceBase = `${detailBase}-pixel`;
         try {
           if (surface === 'card') {
-            await galleryRoute(context, card(4, name, base));
+            await galleryRoute(context, card(4, name, sourceBase));
             await page.goto('/projects');
             await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[data-project-cover]')?.dataset.loaded === 'true');
           } else {
             await context.route('**/projects/4', (route: BrowserRoute) =>
-              detailFixture(base, detailBody).then((body) => route.fulfill({ contentType: 'text/html', body })),
+              detailFixture(sourceBase, detailBody).then((body) => route.fulfill({ contentType: 'text/html', body })),
             );
             await page.goto('/projects/4');
             await page.locator('[data-project-preview]').scrollIntoViewIfNeeded();
@@ -742,7 +787,14 @@ try {
           assert.ok(!first.equals(second), 'the actual scene image must have different decoded frames');
           const state = await probe(page, surface);
           assert.equal(state?.animations.length, 0);
-          assert.equal(state?.scene?.width, surface === 'card' ? 480 : 960);
+          if (surface === 'card') {
+            assert.equal(state?.scene?.width, 480);
+          } else {
+            assert.ok(state?.scene);
+            assert.equal(state.scene.src, `${detailBase}-wide-motion.webp`);
+            assert.equal(state.scene.width / state.scene.height, 2);
+            assert.equal(new URL(state.image.currentSrc).pathname, `${detailBase}-wide.webp`);
+          }
           return state;
         } finally {
           await context.close();

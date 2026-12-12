@@ -79,23 +79,6 @@
             </div>
           </div>
 
-          <!-- Description -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <label for="admin-form-description" class="block font-mono text-[11px] uppercase tracking-[0.18em] text-on-surface-variant">
-                Description (Card Summary)
-              </label>
-              <span class="font-mono text-[10px] text-outline-variant">Max {{ maxDescriptionChars }} chars</span>
-            </div>
-            <textarea
-              id="admin-form-description"
-              name="description"
-              rows="3"
-              maxlength="{{ maxDescriptionChars }}"
-              placeholder="Short summary displayed on project cards and page hero..."
-              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface p-3 transition-all leading-relaxed"></textarea>
-          </div>
-
           <fieldset class="space-y-4">
             <legend class="font-mono text-[11px] uppercase tracking-[0.18em] text-on-surface-variant mb-3">
               External links (optional)

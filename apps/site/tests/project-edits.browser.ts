@@ -117,6 +117,46 @@ async function status(page: Page, surface: 'admin' | 'inline', text: string) {
 }
 
 try {
+  await check('Admin has no Card Summary control and omits description from PATCH and POST', async () => {
+    const f = await fixture('admin');
+    try {
+      assert.equal(await f.page.locator('#admin-form-description, #admin-project-form [name="description"]').count(), 0);
+
+      const updates = {
+        name: 'Updated demo',
+        content: '<p>Updated brief</p>',
+        tags: ['Bun', 'TypeScript'],
+        image: null,
+        isHidden: false,
+        githubUrl: 'https://github.com/owner/demo',
+        liveUrl: 'https://example.com/demo',
+      };
+      await f.page.locator('#admin-form-name').fill(updates.name);
+      await f.page.locator('#admin-form-content').fill(updates.content);
+      await f.page.locator('#admin-form-tags').fill(updates.tags.join(', '));
+      await f.page.locator('#admin-form-github-url').fill(updates.githubUrl);
+      await f.page.locator('#admin-form-live-url').fill(updates.liveUrl);
+      f.handle((route) => route.fulfill({ status: 200, json: { project: { ...initial, ...updates } } }));
+      await f.page.locator('#admin-save-btn').click();
+      await status(f.page, 'admin', 'Project saved successfully');
+
+      const draft = { name: 'New demo', content: null, tags: [], image: null, isHidden: false, githubUrl: null, liveUrl: null };
+      f.handle((route) => route.fulfill({ status: 201, json: { project: { ...initial, ...draft, id: 9, description: null } } }));
+      await f.page.locator('#admin-new-project-btn').click();
+      await f.page.locator('#admin-form-name').fill(draft.name);
+      await f.page.locator('#admin-save-btn').click();
+      await status(f.page, 'admin', 'Project created successfully');
+
+      assert.deepEqual(f.requests, [
+        { method: 'PATCH', body: updates },
+        { method: 'POST', body: draft },
+      ]);
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.page.close();
+    }
+  });
+
   await check('Admin previews unsaved HTML in isolation and returns to source without saving', async () => {
     const f = await fixture('admin');
     try {

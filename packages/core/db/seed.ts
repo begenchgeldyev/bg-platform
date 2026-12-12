@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { db } from './db';
 import { policies, projects, users } from './schema';
 
@@ -27,7 +27,7 @@ await db
 const seedProjects = [
   {
     name: 'Interpreter',
-    githubUrl: null,
+    githubUrl: 'https://github.com/begenchgeldyev/interpreter',
     liveUrl: null,
     description:
       'A C++ interpreter for a custom programming language based on context-free grammar, LL(1) parsing, Reverse Polish Notation generation, and RPN execution.',
@@ -40,22 +40,22 @@ const seedProjects = [
   },
   {
     name: 'bg-platform',
-    githubUrl: null,
+    githubUrl: 'https://github.com/begenchgeldyev/bg-platform',
     liveUrl: null,
     description: 'A Bun/TypeScript portfolio platform with HTMX, PostgreSQL, project administration, and an AI terminal.',
     content:
-      '<p>A server-rendered personal portfolio built with Bun, TypeScript and HTMX.</p><p>Its editable PostgreSQL project catalog supports project administration, and the terminal uses the Vercel AI SDK for direct AI chat.</p><p>Source code: <a href="https://github.com/begenchgeldyev/bg-platform" target="_blank" rel="noopener noreferrer">GitHub — bg-platform</a></p>',
+      '<p>A server-rendered personal portfolio built with Bun, TypeScript and HTMX.</p><p>Its editable PostgreSQL project catalog supports project administration, and the terminal uses the Vercel AI SDK for direct AI chat.</p>',
     image: '/public/projects/bg-platform-pixel.png',
     isHidden: false,
     tags: ['Bun', 'TypeScript', 'HTMX', 'PostgreSQL', 'Vercel AI SDK'],
   },
   {
-    name: 'Pantheon',
-    githubUrl: null,
+    name: 'pantheon',
+    githubUrl: 'https://github.com/begenchgeldyev/pantheon',
     liveUrl: null,
     description: 'OpenClaw agents connected through Telegram, with reminders, daily standups, and reliability tooling.',
     content:
-      '<p>An OpenClaw agent household connected through Telegram, with persona and workspace templates.</p><p>Per-agent reminder helpers, morning standup intake and a laptop helper support daily routines. Bash, Python and systemd tooling support reliability.</p><p>Source code: <a href="https://github.com/begenchgeldyev/pantheon" target="_blank" rel="noopener noreferrer">GitHub — Pantheon</a></p>',
+      '<p>An OpenClaw agent household connected through Telegram, with persona and workspace templates.</p><p>Per-agent reminder helpers, morning standup intake and a laptop helper support daily routines. Bash, Python and systemd tooling support reliability.</p>',
     image: '/public/projects/pantheon-pixel.png',
     isHidden: false,
     tags: ['OpenClaw', 'Telegram', 'Python', 'Shell', 'systemd'],
@@ -63,7 +63,8 @@ const seedProjects = [
 ];
 
 for (const project of seedProjects) {
-  const [existing] = await db.select({ id: projects.id }).from(projects).where(eq(projects.name, project.name)).limit(1);
+  const names = project.name === 'pantheon' ? [project.name, 'Pantheon'] : [project.name];
+  const [existing] = await db.select({ id: projects.id }).from(projects).where(inArray(projects.name, names)).limit(1);
 
   if (existing) {
     console.log(`Skipped project (already exists): ${project.name}`);

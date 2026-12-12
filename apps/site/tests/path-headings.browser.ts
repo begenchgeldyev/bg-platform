@@ -116,6 +116,12 @@ try {
             await prefix.evaluate((node: Element) => getComputedStyle(node).color),
             path.startsWith('/projects/') ? 'rgb(242, 241, 240)' : 'rgb(0, 255, 65)',
           );
+          if (path.startsWith('/projects/')) {
+            const home = prefix.locator('span');
+            assert.equal(await home.textContent(), '~/');
+            assert.equal(await home.evaluate((node: Element) => getComputedStyle(node).color), 'rgb(0, 255, 65)');
+            assert.equal(await heading.evaluate((node: Element) => getComputedStyle(node).color), styles.color);
+          }
           const cursor = header.locator('.projects-header-cursor');
           const spacing = await heading.evaluate((node: Element) => {
             const prefix = node.previousElementSibling?.getBoundingClientRect();

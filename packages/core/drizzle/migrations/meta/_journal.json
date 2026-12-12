@@ -50,6 +50,20 @@
       "when": 1797063442204,
       "tag": "0006_delete_hidden_telegram_bot",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797073740743,
+      "tag": "0007_move_seed_github_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797074304574,
+      "tag": "0008_lowercase_pantheon_add_interpreter_github_link",
+      "breakpoints": true
     }
   ]
 }

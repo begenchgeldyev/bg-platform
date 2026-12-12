@@ -28,7 +28,6 @@ export class AdminController {
     const serializedProjects = JSON.stringify(projects).replaceAll('<', '\\u003c');
     const serializedLimits = JSON.stringify({
       maxNameChars: PROJECT_LIMITS.maxNameChars,
-      maxDescriptionChars: PROJECT_LIMITS.maxDescriptionChars,
       maxImageBytes: PROJECT_LIMITS.maxImageBytes,
       maxUrlChars: PROJECT_LIMITS.maxUrlChars,
     }).replaceAll('<', '\\u003c');
@@ -40,7 +39,6 @@ export class AdminController {
       header: await renderAdminHeader('Projects'),
       projectsJson: serializedProjects,
       limitsJson: serializedLimits,
-      maxDescriptionChars: String(PROJECT_LIMITS.maxDescriptionChars),
       maxImageMb: String(maxImageMb),
       maxNameChars: String(PROJECT_LIMITS.maxNameChars),
       maxUrlChars: String(PROJECT_LIMITS.maxUrlChars),

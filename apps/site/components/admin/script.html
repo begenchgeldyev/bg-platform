@@ -58,7 +58,6 @@
 
   const formName = document.getElementById('admin-form-name');
   const formHidden = document.getElementById('admin-form-hidden');
-  const formDescription = document.getElementById('admin-form-description');
   const formTags = document.getElementById('admin-form-tags');
   const tagsPreview = document.getElementById('admin-tags-preview');
   const formContent = document.getElementById('admin-form-content');
@@ -237,7 +236,6 @@
 
     if (formName) formName.value = proj.name || '';
     if (formHidden) formHidden.checked = Boolean(proj.isHidden);
-    if (formDescription) formDescription.value = proj.description || '';
     if (formTags) formTags.value = (proj.tags || []).join(', ');
     formContent.value = proj.content || '';
     showBrief(false);
@@ -266,7 +264,6 @@
 
     if (formName) formName.value = '';
     if (formHidden) formHidden.checked = false;
-    if (formDescription) formDescription.value = '';
     if (formTags) formTags.value = '';
     formContent.value = '';
     showBrief(false);
@@ -429,7 +426,6 @@
 
     const payload = {
       name: nameVal,
-      description: formDescription?.value?.trim() || null,
       content: formContent?.value?.trim() || null,
       tags: tags,
       image: currentImage || null,

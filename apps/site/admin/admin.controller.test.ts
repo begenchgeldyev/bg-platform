@@ -200,7 +200,7 @@ describe('AdminController', () => {
     expect(html).not.toContain('>ПРОЕКТЫ<');
   });
 
-  test('the editor takes its input limits from PROJECT_LIMITS', async () => {
+  test('the editor renders the remaining input limits without a Card Summary control', async () => {
     const controller = createController({
       projects: [project({ name: 'Demo' })],
       email: 'begenchgeldyev@gmail.com',
@@ -212,7 +212,6 @@ describe('AdminController', () => {
     expect(limitsJson).not.toBe('');
     expect(JSON.parse(limitsJson)).toEqual({
       maxNameChars: PROJECT_LIMITS.maxNameChars,
-      maxDescriptionChars: PROJECT_LIMITS.maxDescriptionChars,
       maxImageBytes: PROJECT_LIMITS.maxImageBytes,
       maxUrlChars: 2048,
     });
@@ -225,8 +224,9 @@ describe('AdminController', () => {
     expect(html).toContain('View project page');
     expect(html).toContain('reportValidity()');
     expect(html).toContain(`maxlength="${PROJECT_LIMITS.maxNameChars}"`);
-    expect(html).toContain(`maxlength="${PROJECT_LIMITS.maxDescriptionChars}"`);
-    expect(html).toContain(`Max ${PROJECT_LIMITS.maxDescriptionChars} chars`);
+    expect(html).not.toContain('Description (Card Summary)');
+    expect(html).not.toContain('admin-form-description');
+    expect(html).not.toContain('name="description"');
     expect(html).toContain(`Max ${maxImageMb} MB (PNG, JPG, WEBP, GIF)`);
     expect(html).toContain(`Upload a project cover image (max ${maxImageMb} MB).`);
   });
