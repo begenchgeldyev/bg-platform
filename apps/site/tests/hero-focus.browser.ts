@@ -79,22 +79,37 @@ try {
       await page.waitForFunction(() => document.querySelector('[data-role-label]')?.textContent === 'Software Engineer');
       await page.keyboard.press('Space');
       await page.waitForFunction(() => document.querySelector('[data-role-label]')?.textContent === 'AI Engineer');
-      for (const selector of ['header a[href="/resume"]', '[data-terminal-fullscreen]']) {
+      for (const selector of ['header a[href="/resume"]', '.hero-action[href^="mailto:"]']) {
         const control = page.locator(selector);
+        const border = () => control.evaluate((element: Element) => getComputedStyle(element).borderTop);
+        const normalBorder = await border();
         await control.focus();
         assert.deepEqual(
           await control.evaluate((element: Element) => ({
             visible: element.matches(':focus-visible'),
-            style: getComputedStyle(element).outlineStyle,
-            width: getComputedStyle(element).outlineWidth,
-            color: getComputedStyle(element).outlineColor,
+            outline: getComputedStyle(element).outlineStyle,
+            line: getComputedStyle(element).textDecorationLine,
           })),
-          { visible: true, style: 'solid', width: '2px', color: 'rgb(0, 255, 65)' },
+          { visible: true, outline: 'none', line: 'underline' },
         );
+        if (selector.includes('mailto:')) {
+          assert.match(normalBorder, /^1px solid /, 'Email me retains its normal border');
+          assert.equal(await border(), normalBorder, 'keyboard focus does not change the Email me border');
+        }
       }
+      const fullscreen = page.locator('[data-terminal-fullscreen]');
+      await fullscreen.focus();
+      assert.deepEqual(
+        await fullscreen.evaluate((element: Element) => ({
+          visible: element.matches(':focus-visible'),
+          outline: getComputedStyle(element).outlineStyle,
+          color: getComputedStyle(element).color,
+        })),
+        { visible: true, outline: 'none', color: 'rgb(0, 255, 65)' },
+      );
       assert.equal(aiRequests, 0);
       assert.deepEqual(errors, []);
-      console.log(`PASS headline pointer/keyboard focus, switching, preserved other focus rings ${lang} ${width}`);
+      console.log(`PASS headline switching and outline-free keyboard focus, including Email me ${lang} ${width}`);
       await page.close();
     }
     await context.close();

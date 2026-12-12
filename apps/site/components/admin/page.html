@@ -61,7 +61,7 @@
                 required
                 maxlength="{{ maxNameChars }}"
                 placeholder="e.g. Memory Interpreter"
-                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-sm text-on-surface px-4 py-2.5 outline-none transition-all">
+                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface px-4 py-2.5 transition-all">
             </div>
 
             <div class="md:col-span-4 space-y-2">
@@ -72,7 +72,7 @@
                     id="admin-form-hidden"
                     name="isHidden"
                     type="checkbox"
-                    class="w-4 h-4 rounded bg-[#050505] border-outline-variant text-outline focus:ring-outline/60">
+                    class="w-4 h-4 rounded bg-[#050505] border-outline-variant text-outline">
                   <span id="admin-hidden-label">Hide project</span>
                 </label>
               </div>
@@ -93,7 +93,7 @@
               rows="3"
               maxlength="{{ maxDescriptionChars }}"
               placeholder="Short summary displayed on project cards and page hero..."
-              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-sm text-on-surface p-3 outline-none transition-all leading-relaxed"></textarea>
+              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface p-3 transition-all leading-relaxed"></textarea>
           </div>
 
           <fieldset class="space-y-4">
@@ -111,7 +111,7 @@
                 spellcheck="false"
                 aria-describedby="admin-github-help"
                 placeholder="https://github.com/owner/repository"
-                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-sm text-on-surface px-4 py-2.5 outline-none transition-all">
+                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface px-4 py-2.5 transition-all">
               <p id="admin-github-help" class="font-mono text-xs text-on-surface-variant">
                 Use an HTTPS github.com repository URL. Leave blank to remove the link.
               </p>
@@ -127,7 +127,7 @@
                 spellcheck="false"
                 aria-describedby="admin-live-help"
                 placeholder="https://example.com"
-                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-sm text-on-surface px-4 py-2.5 outline-none transition-all">
+                class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface px-4 py-2.5 transition-all">
               <p id="admin-live-help" class="font-mono text-xs text-on-surface-variant">
                 Use an HTTP or HTTPS URL without a username or password. Maximum {{ maxUrlChars }} characters.
               </p>
@@ -147,7 +147,7 @@
               name="tags"
               type="text"
               placeholder="TypeScript, AST, Compiler, Rust"
-              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-sm text-on-surface px-4 py-2.5 outline-none transition-all">
+              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-sm text-on-surface px-4 py-2.5 transition-all">
             <!-- Live Preview of Tags -->
             <div id="admin-tags-preview" class="flex flex-wrap gap-2 pt-1 min-h-[24px]"></div>
           </div>
@@ -213,10 +213,10 @@
               rows="12"
               spellcheck="false"
               placeholder="<p>Detailed architecture, system design, and implementation notes...</p>"
-              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline focus:ring-1 focus:ring-outline/60 font-mono text-xs leading-relaxed text-on-surface p-4 outline-none resize-y transition-all"></textarea>
+              class="w-full bg-[#050505] border border-outline-variant/50 focus:border-outline font-mono text-xs leading-relaxed text-on-surface p-4 resize-y transition-all"></textarea>
             <template id="admin-brief-empty">{{emptyBrief}}</template>
             <iframe id="admin-brief-frame" title="Full Brief preview" sandbox="allow-same-origin" hidden
-              data-brief-classes="{{briefClasses}}" class="w-full h-72 border border-outline-variant/50 bg-surface-container-lowest"></iframe>
+              data-brief-classes="{{briefClasses}}" class="w-full h-72 border border-outline-variant/50 focus:border-outline bg-surface-container-lowest"></iframe>
           </div>
 
           <!-- Actions Bar -->

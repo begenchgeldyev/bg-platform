@@ -470,9 +470,14 @@ try {
       const focus = await page
         .locator('.project-card-link')
         .first()
-        .evaluate((el: Element) => ({ visible: el.matches(':focus-visible'), outline: getComputedStyle(el).outlineWidth }));
+        .evaluate((el: Element) => ({
+          visible: el.matches(':focus-visible'),
+          outline: getComputedStyle(el).outlineStyle,
+          border: getComputedStyle(el.closest('.project-card') as Element).borderTopColor,
+        }));
       assert.equal(focus.visible, true);
-      assert.equal(focus.outline, '2px');
+      assert.equal(focus.outline, 'none');
+      assert.equal(focus.border, 'rgb(0, 255, 65)', 'keyboard focus still highlights the existing card border');
       await page.screenshot({ path: `${output}/focus-${lang}-${width}.png` });
       const firstHref = await page.locator('.project-card-link').first().getAttribute('href');
       assert.match(firstHref ?? '', /^\/projects\/\d+$/, 'the card links to its project page');
