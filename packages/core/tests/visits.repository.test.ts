@@ -269,6 +269,46 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     expect(await rawIds()).toEqual([nextDay]);
   });
 
+  test('drains a dated backlog oldest first across capped maintenance runs', async () => {
+    const dates = Array.from({ length: 17 }, (_, index) => `2026-02-${String(index + 1).padStart(2, '0')}`);
+    const newestFirstIds: number[] = [];
+    for (const date of dates.toReversed()) {
+      newestFirstIds.push(await visit(`${date}T00:00:00.000Z`));
+    }
+
+    await repository.rollupAndPrune(now);
+    expect(await dailyCounts()).toEqual(dates.slice(0, 7).map((date) => ({ date, views: 1, visitors: 1 })));
+    expect(await rawIds()).toEqual(newestFirstIds.slice(0, 10));
+
+    await repository.rollupAndPrune(now);
+    expect(await dailyCounts()).toEqual(dates.slice(0, 14).map((date) => ({ date, views: 1, visitors: 1 })));
+    expect(await rawIds()).toEqual(newestFirstIds.slice(0, 3));
+
+    await repository.rollupAndPrune(now);
+    expect(await dailyCounts()).toEqual(dates.map((date) => ({ date, views: 1, visitors: 1 })));
+    expect(await rawIds()).toEqual([]);
+  });
+
+  test('keeps the first batch committed when the next date locks, then resumes without double counting', async () => {
+    await visit('2026-02-28T23:59:59.999Z');
+    const locked = await visit('2026-03-01T03:00:00.000Z');
+    const retained = await visit('2026-03-01T15:00:00.000Z', { ip: null });
+    const firstBatch = { date: '2026-02-28', views: 1, visitors: 1 };
+
+    await withLockProbe(async (probe) => {
+      await client.begin(async (locker) => {
+        await locker`SELECT id FROM visits WHERE id = ${locked} FOR UPDATE`;
+        await expect(probe.rollupAndPrune(now)).rejects.toMatchObject({ cause: { errno: '55P03' } });
+        expect(await rawIds()).toEqual([locked, retained]);
+        expect(await dailyCounts()).toEqual([firstBatch]);
+      });
+
+      await probe.rollupAndPrune(now);
+      expect(await rawIds()).toEqual([retained]);
+      expect(await dailyCounts()).toEqual([firstBatch, { date: '2026-03-01', views: 2, visitors: 1 }]);
+    });
+  });
+
   test('leaves neither deletions nor daily totals after interruption following aggregation', async () => {
     const expired = await visit('2026-03-01T03:00:00.000Z');
     const retained = await visit('2026-03-01T15:00:00.000Z');

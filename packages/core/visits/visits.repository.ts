@@ -49,6 +49,7 @@ const DAY_MS = 86_400_000;
 const ONLINE_WINDOW_MS = 5 * 60_000;
 const RAW_RETENTION_DAYS = 30;
 const JOURNAL_PAGE_SIZE = 25;
+const MAX_ROLLUP_BATCHES = 7;
 
 function daysFrom(date: Date, days: number) {
   return new Date(date.getTime() + days * DAY_MS);
@@ -218,31 +219,47 @@ export class VisitsRepository {
   }
 
   async rollupAndPrune(now: Date): Promise<void> {
-    const expired = lt(visits.visitedAt, daysFrom(now, -RAW_RETENTION_DAYS));
-    await this.withQueryDeadlines(
+    const rawCutoff = daysFrom(now, -RAW_RETENTION_DAYS);
+    for (let batch = 0; batch < MAX_ROLLUP_BATCHES; batch++) {
+      if (!(await this.pruneOldestDate(rawCutoff, now))) break;
+    }
+  }
+
+  private pruneOldestDate(rawCutoff: Date, now: Date): Promise<boolean> {
+    return this.withQueryDeadlines(
       async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('bg.core.visits.rollup', 0))`);
-        await tx.execute(sql`
-        WITH touched_days AS (
-          SELECT DISTINCT (visited_at AT TIME ZONE 'UTC')::date AS date FROM ${visits} WHERE ${expired}
-        ), unfinalized_days AS (
-          SELECT date FROM touched_days
-          WHERE NOT EXISTS (SELECT FROM ${visitDailyTotals} WHERE ${visitDailyTotals.date} = touched_days.date)
-        ), scoped_visits AS (
-          SELECT date AS bucket, ip, user_agent, path, source, language, device
-          FROM unfinalized_days JOIN ${visits}
-            ON visited_at >= (date::timestamp AT TIME ZONE 'UTC')
-           AND visited_at < ((date + 1)::timestamp AT TIME ZONE 'UTC')
-        ), daily AS (
-          SELECT bucket, count(*)::int AS views, (${uniqueVisitors} FILTER (WHERE ip IS NOT NULL))::int AS visitors
-          FROM scoped_visits GROUP BY bucket
-        ), breakdowns AS (${breakdownsByBucket})
-        INSERT INTO ${visitDailyTotals} (date, views, visitors, breakdowns)
-        SELECT bucket, views, visitors, breakdowns FROM daily JOIN breakdowns USING (bucket)
-        ON CONFLICT (date) DO NOTHING
-      `);
-        await tx.delete(visits).where(expired);
+        const [oldest] = await tx
+          .select({ date: sql<string>`to_char(${visits.visitedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')` })
+          .from(visits)
+          .where(lt(visits.visitedAt, rawCutoff))
+          .orderBy(sql`${visits.visitedAt} ASC NULLS FIRST`)
+          .limit(1);
+
+        if (oldest) {
+          const start = midnight(oldest.date);
+          const end = daysFrom(start, 1);
+          const onOrAfterStart = gte(visits.visitedAt, start);
+
+          await tx.execute(sql`
+            WITH scoped_visits AS (
+              SELECT ${oldest.date}::date AS bucket, ip, user_agent, path, source, language, device
+              FROM ${visits}
+              WHERE ${onOrAfterStart} AND ${lt(visits.visitedAt, end)}
+                AND NOT EXISTS (SELECT FROM ${visitDailyTotals} WHERE ${eq(visitDailyTotals.date, oldest.date)})
+            ), daily AS (
+              SELECT bucket, count(*)::int AS views, (${uniqueVisitors} FILTER (WHERE ip IS NOT NULL))::int AS visitors
+              FROM scoped_visits GROUP BY bucket
+            ), breakdowns AS (${breakdownsByBucket})
+            INSERT INTO ${visitDailyTotals} (date, views, visitors, breakdowns)
+            SELECT bucket, views, visitors, breakdowns FROM daily JOIN breakdowns USING (bucket)
+            ON CONFLICT (date) DO NOTHING
+          `);
+          await tx.delete(visits).where(and(onOrAfterStart, lt(visits.visitedAt, rawCutoff < end ? rawCutoff : end)));
+        }
+
         await tx.delete(visitDailyTotals).where(lt(visitDailyTotals.date, oldestDailyDate(now)));
+        return oldest !== undefined;
       },
       { isolationLevel: 'read committed' },
     );
