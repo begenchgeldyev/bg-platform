@@ -38,7 +38,7 @@ Free-text labels on a project, stored on the project itself and shown on its car
 _Avoid_: stack, stack lines, skills, keywords, topics
 
 **Contribution**:
-A merged or open pull request the owner authored in a repository they do not own, shown on the Projects page with its status. Read live from GitHub.
+A public pull request the owner authored in a repository they do not own, shown on the Projects page as open, merged, or closed.
 _Avoid_: OSS repo, open-source project, PR activity
 
 **Language**:

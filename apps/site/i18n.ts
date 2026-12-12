@@ -51,6 +51,7 @@ const EN = {
   contributionsEmpty: 'No contributions yet.',
   statusMerged: 'merged',
   statusOpen: 'open',
+  statusClosed: 'closed',
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -86,6 +87,7 @@ const STRINGS: Record<Lang, Record<StringKey, string>> = {
     contributionsEmpty: 'Пока нет контрибуций.',
     statusMerged: 'смержен',
     statusOpen: 'открыт',
+    statusClosed: 'закрыт',
   },
 };
 

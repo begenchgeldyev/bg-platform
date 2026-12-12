@@ -1,11 +1,12 @@
 import { Injectable } from '@bg/core';
 import { errorResponse } from '../http/requests';
-import { type Lang, resolveLang, t } from '../i18n';
+import { type Lang, resolveLang, type StringKey, t } from '../i18n';
 import { type Contribution, type ContributionStatus, type ContributionsCache, formatContributionsSummary } from './contributions';
 
-const STATUS_CLASS: Record<ContributionStatus, string> = {
-  merged: 'status-merged',
-  open: 'status-open',
+const STATUS_LABEL: Record<ContributionStatus, StringKey> = {
+  merged: 'statusMerged',
+  open: 'statusOpen',
+  closed: 'statusClosed',
 };
 
 function escapeHtml(value: string) {
@@ -13,8 +14,8 @@ function escapeHtml(value: string) {
 }
 
 function renderRow(item: Contribution, lang: Lang) {
-  const label = t(lang, item.status === 'merged' ? 'statusMerged' : 'statusOpen');
-  return `<li><a class="log-row" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><time datetime="${escapeHtml(item.date)}">${escapeHtml(item.date.slice(0, 10))}</time><span class="status ${STATUS_CLASS[item.status]}">${escapeHtml(label)}</span><span class="repo">${escapeHtml(item.repo)}</span><span class="pr-title">${escapeHtml(item.title)}</span><span class="link-arrow" aria-hidden="true">↗</span></a></li>`;
+  const label = t(lang, STATUS_LABEL[item.status]);
+  return `<li><a class="log-row" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><time datetime="${escapeHtml(item.date)}">${escapeHtml(item.date.slice(0, 10))}</time><span class="status status-${item.status}">${escapeHtml(label)}</span><span class="repo">${escapeHtml(item.repo)}</span><span class="pr-title">${escapeHtml(item.title)}</span><span class="link-arrow" aria-hidden="true">↗</span></a></li>`;
 }
 
 function renderContributionsFragment(items: Contribution[], lang: Lang) {

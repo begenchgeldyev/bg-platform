@@ -1,6 +1,6 @@
 import type { Lang } from '../i18n';
 
-export type ContributionStatus = 'merged' | 'open';
+export type ContributionStatus = 'merged' | 'open' | 'closed';
 
 export type Contribution = {
   repo: string;
@@ -59,10 +59,13 @@ function toContribution(item: unknown): Contribution | null {
     return { repo, title, url, number, date: mergedAt, status: 'merged' };
   }
 
-  const createdAt = item.state === 'open' ? nonEmptyString(item.created_at) : null;
+  const { state } = item;
+  if (state !== 'open' && state !== 'closed') return null;
+
+  const createdAt = nonEmptyString(item.created_at);
   if (!createdAt) return null;
 
-  return { repo, title, url, number, date: createdAt, status: 'open' };
+  return { repo, title, url, number, date: createdAt, status: state };
 }
 
 export function normalizeContributions(payload: unknown, limit = CONTRIBUTION_LIMIT): Contribution[] {

@@ -76,7 +76,7 @@ The Terminal sends ordinary messages directly to an OpenAI model through AI SDK 
 
 ## Contributions
 
-`/projects` lists the owner's public pull requests to other repositories. `apps/site/contributions/` fetches GitHub's issue search (`author:<user> is:pr is:public -user:<user>`), keeps merged and open PRs, drops closed-unmerged ones, and caches the result for 30 minutes with an 8-second fetch timeout. `GET /api/contributions` renders the fragment. The section loads on page open, retries once automatically, and keeps its error panel and keyboard focus when a manual retry fails, including a 4xx/5xx response that htmx does not swap. `GITHUB_TOKEN` only raises the search rate limit. Rationale and rejected alternatives: [adr/0011-contributions-fetched-from-github.md](./adr/0011-contributions-fetched-from-github.md).
+`/projects` lists the owner's public pull requests to other repositories as open, merged, or closed. `apps/site/contributions/` fetches GitHub's issue search (`author:<user> is:pr is:public -user:<user>`), sorts by merge date for merged PRs and creation date otherwise, and caches the result for 30 minutes with an 8-second fetch timeout. `GET /api/contributions` renders the fragment. The section loads on page open, retries once automatically, and keeps its error panel and keyboard focus when a manual retry fails, including a 4xx/5xx response that htmx does not swap. `GITHUB_TOKEN` only raises the search rate limit. Rationale and rejected alternatives: [adr/0011-contributions-fetched-from-github.md](./adr/0011-contributions-fetched-from-github.md).
 
 ## Dependency injection
 
