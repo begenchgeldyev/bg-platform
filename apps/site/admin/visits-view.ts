@@ -26,10 +26,10 @@ function ranking(title: string, values: VisitsOverview['sources'], label: (s: st
   return `<section class="visit-section"><div class="visit-section-title"><h3>${title}</h3><span>Visits</span></div>${values.length ? `<ol class="visit-ranks">${values.map((v) => `<li><span>${esc(label(v.label))}</span><b>${count(v.views)}</b><i aria-hidden="true" style="width:${(100 * v.views) / max}%"></i></li>`).join('')}</ol>` : '<p>No visits in this period.</p>'}</section>`;
 }
 
-export function renderOverview(data: VisitsOverview, now: Date) {
-  const card = (title: string, visitors: number) =>
-    `<section><h3>${title}</h3><dl><div><dt>Est. visitors</dt><dd>${count(visitors)}</dd></div></dl></section>`;
-  return `<section aria-label="Summary"><div class="visit-metrics">${card('Today', data.today.visitors)}${card('Last 7 days', data.last7Days.visitors)}${card('Last 30 days', data.last30Days.visitors)}<section><h3>Online now</h3><strong>${count(data.onlineNow)}</strong><p>Est. visitors in the last 5 minutes.</p></section></div><p class="visit-note">Estimates use only detailed visits and count each IP address and User-Agent pair once per period.</p></section>
+export function renderOverview(data: VisitsOverview, now: Date, pageViews?: { today: number; last7Days: number; last30Days: number }) {
+  const card = (title: string, visitors: number, views?: number) =>
+    `<section><h3>${title}</h3><dl>${views === undefined ? '' : `<div><dt>Page views</dt><dd>${count(views)}</dd></div>`}<div><dt>Est. visitors</dt><dd>${count(visitors)}</dd></div></dl></section>`;
+  return `<section aria-label="Summary"><div class="visit-metrics">${card('Today', data.today.visitors, pageViews?.today)}${card('Last 7 days', data.last7Days.visitors, pageViews?.last7Days)}${card('Last 30 days', data.last30Days.visitors, pageViews?.last30Days)}<section><h3>Online now</h3><strong>${count(data.onlineNow)}</strong><p>Est. visitors in the last 5 minutes.</p></section></div><p class="visit-note">Estimates use only detailed visits and count each IP address and User-Agent pair once per period.</p></section>
     ${data.daily.length ? visitorTrend(data.daily, now) : ''}
     ${data.last30Days.views ? `<section><h3 class="visit-subhead">Last 30 days</h3><div class="visit-rank-grid">${ranking('Referrer sources', data.sources.slice(0, 5), (s) => (s === 'Direct' ? 'No referrer' : s))}${ranking('Languages', data.languages, language)}${ranking('Devices', data.devices)}</div></section>` : '<p class="visit-empty">No detailed visits in this period.</p>'}`;
 }

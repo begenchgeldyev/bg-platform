@@ -8,36 +8,38 @@ const pageNames = new Map([
 ]);
 const count = (value: number) => value.toLocaleString('en-US');
 
-export function renderTraffic(dates: string[], rows: DailyMetric[]) {
+export function renderTraffic(dates: string[], rows: DailyMetric[], days: 7 | 30) {
   const daily = dates.map((day) => ({ day, label: dateLabel.format(new Date(day)), views: 0, pdf: 0 }));
+  const period = daily.slice(-days);
+  const periodStart = period[0].day;
   const pages = new Map<string, { name: string; views: number }>();
-  let total = 0;
-  let downloads = 0;
   for (const { day, path, hits, projectName } of rows) {
     const entry = daily.find((item) => item.day === day);
     if (!entry) continue;
     if (path === '/resume.pdf') {
       entry.pdf += hits;
-      downloads += hits;
       continue;
     }
     entry.views += hits;
-    total += hits;
+    if (day < periodStart) continue;
     const page = pages.get(path) ?? { name: projectName || pageNames.get(path) || path, views: 0 };
     page.views += hits;
     pages.set(path, page);
   }
 
-  const peak = Math.max(...daily.map((day) => day.views), 1);
+  const sumViews = (entries: typeof daily) => entries.reduce((sum, day) => sum + day.views, 0);
+  const pageViews = { today: daily[daily.length - 1].views, last7Days: sumViews(daily.slice(-7)), last30Days: sumViews(daily) };
+  const total = days === 7 ? pageViews.last7Days : pageViews.last30Days;
+  const peak = Math.max(...period.map((day) => day.views), 1);
   const ranking = Array.from(pages.entries()).sort(([, a], [, b]) => b.views - a.views || a.name.localeCompare(b.name));
-  return {
-    week: String(dates.length === 7),
-    month: String(dates.length === 30),
-    first: daily[0].label,
-    last: daily[daily.length - 1].label,
+  const report = {
+    week: String(days === 7),
+    month: String(days === 30),
+    first: period[0].label,
+    last: period[period.length - 1].label,
     total: count(total),
-    downloads: count(downloads),
-    bars: daily
+    downloads: count(period.reduce((sum, day) => sum + day.pdf, 0)),
+    bars: period
       .map(
         ({ label, views }) =>
           `<div class="flex flex-1 items-end h-full bg-surface" title="${label} · ${count(views)} views">
@@ -45,7 +47,7 @@ export function renderTraffic(dates: string[], rows: DailyMetric[]) {
       </div>`,
       )
       .join(''),
-    days: daily
+    days: period
       .reverse()
       .map(
         ({ label, views, pdf }, index) =>
@@ -63,4 +65,5 @@ export function renderTraffic(dates: string[], rows: DailyMetric[]) {
         )
         .join('') || '<li class="text-on-surface-variant">No public pages were viewed in this period.</li>',
   };
+  return { pageViews, report };
 }

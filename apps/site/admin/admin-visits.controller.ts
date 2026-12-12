@@ -80,12 +80,12 @@ export class AdminVisitsController {
       time: now.toISOString().slice(11, 16),
       traffic:
         traffic.status === 'fulfilled'
-          ? traffic.value
+          ? (traffic.value?.html ?? '')
           : `<p role="alert" class="visit-error">Couldn’t load the traffic summary. <a href="${retryUrl}">Try again</a></p>`,
       capturePaused: this.deps.visitsEnabled ? '' : '<p class="visit-note">Detailed visit capture is paused.</p>',
       overview:
         overview.status === 'fulfilled'
-          ? renderOverview(overview.value, now)
+          ? renderOverview(overview.value, now, traffic.status === 'fulfilled' ? traffic.value?.pageViews : undefined)
           : `<p role="alert" class="visit-error">Couldn’t load the detailed visit summary. <a href="${retryUrl}">Try again</a></p>`,
       journal: journal.status === 'fulfilled' ? await renderJournal(journal.value, {}) : '',
       journalError: journal.status === 'rejected' ? 'Couldn’t load visits.' : '',
@@ -97,10 +97,11 @@ export class AdminVisitsController {
   }
 
   private async traffic(req: Request, days: 7 | 30, now: Date) {
-    if (!(await this.deps.canReadMetrics(req))) return '';
-    const dates = Array.from({ length: days }, (_, i) => new Date(now.getTime() - (days - i - 1) * 86400000).toISOString().slice(0, 10));
-    const rows = await this.deps.metricsRepository.list(dates[0], dates[days - 1]);
-    return renderComponentTemplate('admin/metrics.html', renderTraffic(dates, rows));
+    if (!(await this.deps.canReadMetrics(req))) return null;
+    const dates = Array.from({ length: 30 }, (_, i) => new Date(now.getTime() - (29 - i) * 86400000).toISOString().slice(0, 10));
+    const rows = await this.deps.metricsRepository.list(dates[0], dates[dates.length - 1]);
+    const { report, pageViews } = renderTraffic(dates, rows, days);
+    return { html: await renderComponentTemplate('admin/metrics.html', report), pageViews };
   }
 
   async journal(req: Request) {

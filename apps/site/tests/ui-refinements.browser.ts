@@ -1,7 +1,7 @@
 // Local SSR fixtures only. API writes are intercepted in-memory; no database or AI.
 // PLAYWRIGHT_MODULE=/existing/playwright/index.mjs CHROMIUM_PATH=/usr/bin/google-chrome bun apps/site/tests/ui-refinements.browser.ts
 import assert from 'node:assert/strict';
-import type { Project } from '@bg/core';
+import type { DailyMetric, Project } from '@bg/core';
 import { AdminController } from '../admin/admin.controller';
 import { AdminVisitsController } from '../admin/admin-visits.controller';
 import { ProjectController, type ProjectControllerRepository } from '../project/project.controller';
@@ -46,11 +46,16 @@ const visits = new AdminVisitsController({
   visitsEnabled: false,
   canReadMetrics: async () => true,
   metricsRepository: {
-    list: async (from, to) => [
-      { day: from, path: '/', hits: 17, projectName: null },
-      { day: to, path: '/projects/1', hits: 4, projectName: base.name },
-      { day: to, path: '/resume.pdf', hits: 2, projectName: null },
-    ],
+    list: async (from, to) => {
+      const date = (offset: number) => new Date(Date.parse(to) - offset * 86400000).toISOString().slice(0, 10);
+      const rows: DailyMetric[] = [
+        { day: date(6), path: '/', hits: 17, projectName: null },
+        { day: date(12), path: '/resume', hits: 11, projectName: null },
+        { day: to, path: '/projects/1', hits: 4, projectName: base.name },
+        { day: to, path: '/resume.pdf', hits: 2, projectName: null },
+      ];
+      return rows.filter((row) => row.day >= from);
+    },
   },
   visitsRepository: {
     getOverview: async () => ({
@@ -227,6 +232,8 @@ try {
     const adminNav = page.getByRole('navigation', { name: 'Admin sections' });
     const traffic = page.getByRole('region', { name: 'Traffic', exact: true });
     await adminNav.getByRole('link', { name: 'Visits' }).click();
+    await page.waitForURL('**/admin/visits');
+    await traffic.getByText('Daily totals', { exact: true }).waitFor();
     assert.deepEqual(await traffic.locator('dd').allTextContents(), ['21', '2']);
     assert.equal(await traffic.locator('tbody tr').count(), 7);
     await page.getByText('Detailed visit capture is paused.', { exact: true }).waitFor();
@@ -234,6 +241,7 @@ try {
     await page.getByRole('link', { name: '30 days' }).press('Enter');
     await page.waitForURL('**/admin/visits?days=30');
     await traffic.getByText('Daily totals', { exact: true }).click();
+    assert.deepEqual(await traffic.locator('dd').allTextContents(), ['32', '2']);
     assert.equal(await traffic.locator('tbody tr').count(), 30);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1280, height: 720 });

@@ -24,19 +24,15 @@ export class MetricsRepository {
   constructor(private readonly db: Db) {}
 
   async record(path: string) {
-    // Limit stored keys to known pages and existing public Projects.
     const project = /^\/projects\/([1-9]\d{0,9})$/.exec(path);
     if (!project && !['/', '/projects', '/resume', '/resume.pdf'].includes(path)) return;
     if (project && Number(project[1]) > 2147483647) return;
-    const guard = project
-      ? sql`where exists (select 1 from ${projects} where ${projects.id} = ${Number(project[1])} and not ${projects.isHidden})`
-      : sql``;
     await withAnalyticsTransaction(this.db, (tx) =>
       tx.execute(sql`
-      insert into ${dailyMetrics} (day, path)
-      select (statement_timestamp() at time zone 'UTC')::date, ${path}::text ${guard}
-      on conflict (day, path) do update set hits = ${dailyMetrics.hits} + 1
-    `),
+        insert into ${dailyMetrics} (day, path)
+        values ((statement_timestamp() at time zone 'UTC')::date, ${path})
+        on conflict (day, path) do update set hits = ${dailyMetrics.hits} + 1
+      `),
     );
   }
 

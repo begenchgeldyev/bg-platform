@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 import type { ProjectAccess, VisitsJournalFilter, VisitsJournalPage, VisitsOverview } from '@bg/core';
 import { AdminVisitsController } from './admin-visits.controller';
 
@@ -29,7 +29,14 @@ const row: VisitsJournalPage['rows'][number] = {
   country: null,
 };
 
-function fixture(access: ProjectAccess = 'editor', fail = false, trustCaddy?: boolean, canReadMetrics = true, visitsEnabled = true) {
+function fixture(
+  access: ProjectAccess = 'editor',
+  fail = false,
+  trustCaddy?: boolean,
+  canReadMetrics = true,
+  visitsEnabled = true,
+  failMetrics = fail,
+) {
   const calls: unknown[] = [];
   const metricRanges: [string, string][] = [];
   const controller = new AdminVisitsController({
@@ -42,8 +49,16 @@ function fixture(access: ProjectAccess = 'editor', fail = false, trustCaddy?: bo
     metricsRepository: {
       async list(from, to) {
         metricRanges.push([from, to]);
-        if (fail) throw new Error('private database error');
-        return [{ day: from, path: '/resume.pdf', hits: 17, projectName: null }];
+        if (failMetrics) throw new Error('private database error');
+        const day = (offset: number) => new Date(Date.parse(to) - offset * 86400000).toISOString().slice(0, 10);
+        return [
+          { day: to, path: '/', hits: 8, projectName: null },
+          { day: day(6), path: '/projects', hits: 12, projectName: null },
+          { day: day(7), path: '/resume', hits: 25, projectName: null },
+          { day: from, path: '/resume', hits: 30, projectName: null },
+          { day: day(1), path: '/resume.pdf', hits: 17, projectName: null },
+          { day: day(29), path: '/resume.pdf', hits: 31, projectName: null },
+        ];
       },
     },
     projectAccess: async () => {
@@ -113,17 +128,36 @@ describe('Admin Visits', () => {
     }
   });
 
-  test('reads the selected UTC traffic period, including historic PDF counts when capture is paused', async () => {
+  test('uses one 30-date UTC read per page for all cards and the selected period, excluding PDF from page views', async () => {
     const { controller, metricRanges } = fixture('editor', false, undefined, true, false);
-    for (const days of [7, 30]) {
-      const request = new Request(days === 30 ? `${url}?days=30` : url);
-      const html = await privateBody(await controller.page(request), 200);
-      const [from, to] = metricRanges.at(-1) ?? ['', ''];
-      expect(Date.parse(to) - Date.parse(from)).toBe((days - 1) * 86400000);
-      expect(html).toContain('Resume PDF requests');
-      expect(html).toContain('>17</dd>');
-      expect(html).toContain('Detailed visit capture is paused.');
-      expect(html).toContain(row.ip);
+    setSystemTime(new Date('2026-03-01T00:01:00Z'));
+    try {
+      for (const [query, views, pdf] of [
+        ['', 20, 17],
+        ['?days=30', 75, 48],
+      ] as const) {
+        const html = await privateBody(await controller.page(new Request(`${url}${query}`)), 200);
+        expect(html).toContain(`>${views}</dd>`);
+        expect(html).toContain('Resume PDF requests');
+        expect(html).toContain(`>${pdf}</dd>`);
+        expect(html).toContain('Detailed visit capture is paused.');
+        expect(html).toContain(row.ip);
+        for (const [label, expected] of [
+          ['Today', 8],
+          ['Last 7 days', 20],
+          ['Last 30 days', 75],
+        ] as const) {
+          expect(html).toContain(
+            `<h3>${label}</h3><dl><div><dt>Page views</dt><dd>${expected}</dd></div><div><dt>Est. visitors</dt><dd>1</dd>`,
+          );
+        }
+      }
+      expect(metricRanges).toEqual([
+        ['2026-01-31', '2026-03-01'],
+        ['2026-01-31', '2026-03-01'],
+      ]);
+    } finally {
+      setSystemTime();
     }
   });
 
@@ -133,10 +167,23 @@ describe('Admin Visits', () => {
     expect(calls.slice(0, 2)).toEqual(['access', 'metrics access']);
     expect(metricRanges).toEqual([]);
     expect(html).not.toContain('Reporting period');
+    expect(html).not.toContain('<dt>Page views</dt>');
+    expect(html).toContain('<dt>Est. visitors</dt>');
     expect(html).toContain('Detailed visits');
     expect(html).toContain(row.ip);
     expect(await privateBody(await controller.journal(post()), 200)).toContain(row.ip);
     expect(calls.filter((call) => call === 'metrics access')).toHaveLength(1);
+  });
+
+  test('a metrics read failure does not substitute detailed view counts or hide estimates and journal', async () => {
+    const { controller, metricRanges } = fixture('editor', false, undefined, true, true, true);
+    const html = await privateBody(await controller.page(new Request(url)), 200);
+    expect(metricRanges).toHaveLength(1);
+    expect(html).toContain('Couldn’t load the traffic summary.');
+    expect(html).not.toContain('<dt>Page views</dt>');
+    expect(html).not.toContain('private database error');
+    expect(html).toContain('<dt>Est. visitors</dt><dd>1</dd>');
+    expect(html).toContain(row.ip);
   });
 
   test('validated exact filters are passed through without querying the overview', async () => {

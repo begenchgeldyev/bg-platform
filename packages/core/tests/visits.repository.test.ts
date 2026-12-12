@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { migrate } from 'drizzle-orm/bun-sql/migrator';
-import { MetricsRepository, type VisitInput, VisitsRepository } from '../index';
+import { MetricsRepository, ProjectsRepository, type VisitInput, VisitsRepository } from '../index';
 
 const databaseUrl = process.env.VISITS_TEST_DATABASE_URL;
 const now = new Date('2026-03-31T12:00:00.000Z');
@@ -28,6 +28,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
   let client: SQL;
   let repository: VisitsRepository;
   let metrics: MetricsRepository;
+  let projects: ProjectsRepository;
   const exampleVisit: VisitInput = {
     ip: '192.0.2.1',
     path: '/',
@@ -48,6 +49,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     await migrate(db, { migrationsFolder: `${import.meta.dir}/../drizzle/migrations` });
     repository = new VisitsRepository(db);
     metrics = new MetricsRepository(db);
+    projects = new ProjectsRepository(db);
   });
 
   afterAll(async () => {
@@ -125,6 +127,43 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
 
       expect(await metricsProbe.list(day, day)).toEqual([{ day, path: '/', hits: 4, projectName: null }]);
     });
+  });
+
+  test.each(['hidden', 'deleted'] as const)('counts a completed public Project response after the Project is %s', async (change) => {
+    const project = await projects.create({
+      name: 'Public Project fixture',
+      description: null,
+      content: null,
+      image: null,
+      githubUrl: null,
+      liveUrl: null,
+      isHidden: false,
+      tags: [],
+    });
+    try {
+      expect(await projects.findById(project.id)).toMatchObject({ isHidden: false });
+      const queuedPath = `/projects/${project.id}`;
+
+      if (change === 'hidden') {
+        expect(await projects.updateById(project.id, { isHidden: true })).toMatchObject({ isHidden: true });
+      } else {
+        expect(await projects.deleteById(project.id)).toBe(true);
+      }
+
+      await metrics.record(queuedPath);
+      expect(await metrics.list('2000-01-01', '2100-01-01')).toEqual([
+        { day: expect.any(String), path: queuedPath, hits: 1, projectName: change === 'hidden' ? project.name : null },
+      ]);
+    } finally {
+      await projects.deleteById(project.id);
+    }
+  });
+
+  test('does not store unknown routes or noncanonical Project keys', async () => {
+    for (const path of ['/admin', '/resume?x=1', '/projects/0', '/projects/01', '/projects/2147483648', '/projects/1/']) {
+      await metrics.record(path);
+    }
+    expect(await metrics.list('2000-01-01', '2100-01-01')).toEqual([]);
   });
 
   test('records an address and server ingestion time, then enriches the same record', async () => {
