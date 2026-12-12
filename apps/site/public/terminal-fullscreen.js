@@ -149,6 +149,6 @@
     bind(close, closePanel);
     launcher.hidden = false;
   } else {
-    terminal.querySelector('[data-terminal-toolbar]').style.removeProperty('display');
+    terminal.querySelector('[data-terminal-controls]').style.removeProperty('visibility');
   }
 })();

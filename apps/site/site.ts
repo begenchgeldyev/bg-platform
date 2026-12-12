@@ -366,6 +366,7 @@ export async function renderPage(pathname: string, lang: Lang, req?: Request): P
 
   const content = await resolveIncludes(await renderAssetUrls(await fragment.text()), {
     ...terminalBodyCopy(lang),
+    terminalTitle: t(lang, 'terminalTitle'),
     terminalFullscreenButton: pathname === '/' ? await renderTerminalFullscreenButton(lang) : '',
     resumeBadge: `[${t(lang, 'navResume')}]`,
     downloadResume: t(lang, 'footerResumeLink'),
