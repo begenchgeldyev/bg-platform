@@ -161,6 +161,10 @@ try {
           assert.equal(await gazeRow(), 2, 'look down and right');
           await page.mouse.move(x + 100, y);
           assert.equal(await gazeRow(), 1, 'look right');
+          await page.mouse.move(width - 5, 5);
+          assert.equal(await gazeRow(), 8, 'look up and right in the top-right corner of a wide window');
+          await page.mouse.move(5, 5);
+          assert.equal(await gazeRow(), 6, 'look up and left in the opposite corner');
           assert.deepEqual(await portrait.boundingBox(), box);
           await page.mouse.move(-1, -1);
           assert.equal(await gazeRow(), 0, 'center on pointer exit');
@@ -199,7 +203,7 @@ try {
           await page.mouse.move(x + 120, y);
           assert.equal(await gazeRow(), 1, 'track after returning home');
 
-          await page.route('**/hero-gaze.png', (route) => route.abort(), { times: 1 });
+          await page.route('**/hero-gaze.png*', (route) => route.abort(), { times: 1 });
           await page.reload();
           await page.mouse.move(x - 120, y);
           assert.equal(await gazeRow(), 0);

@@ -16,10 +16,16 @@
     const dy = ((pointer.y - top) * 64) / height - 39;
     const centered = Math.abs(dx) <= 12 && Math.abs(dy) <= 4;
     // Rows: forward, eight directions clockwise from east, then the CSS hover blink.
-    const next = centered ? 0 : 1 + ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8);
+    // Limit each axis to three portrait widths so wide windows still reach the diagonals.
+    const angle = Math.atan2(limit(dy), limit(dx));
+    const next = centered ? 0 : 1 + ((Math.round(angle / (Math.PI / 4)) + 8) % 8);
     if (next === row) return;
     row = next;
     portrait.style.objectPosition = `50% ${(row * 100) / 9}%`;
+  }
+
+  function limit(distance) {
+    return Math.max(-192, Math.min(192, distance));
   }
 
   function schedule() {
@@ -41,7 +47,7 @@
   }
 
   const sprite = new Image();
-  sprite.src = '/public/hero-gaze.png';
+  sprite.src = '/public/hero-gaze.png?v=2';
   sprite.decode().then(
     () => {
       portrait.src = sprite.src;

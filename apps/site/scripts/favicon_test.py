@@ -23,22 +23,25 @@ class PortraitAssets(unittest.TestCase):
         self.assertEqual(sprite.crop((0, 0, 64, 64)).tobytes(), forward.tobytes())
         self.assertEqual(sprite.crop((0, 576, 64, 640)).tobytes(), source.crop((0, 64, 64, 128)).tobytes())
 
-        # Check the center of the dark iris within each eye opening, excluding the lids.
+        # The original irises rest at different offsets within their openings.
+        def iris_center(eye):
+            iris = [(x, y) for x in range(6) for y in range(5) if eye.getpixel((x, y))[0] < 100]
+            self.assertTrue(iris)
+            return tuple(sum(axis) / len(iris) for axis in zip(*iris))
+
         directions = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
         for row, (dx, dy) in enumerate(directions, 1):
             with self.subTest(row=row):
                 frame = sprite.crop((0, row * 64, 64, (row + 1) * 64))
                 for left in (21, 37):
                     bounds = (left, 37, left + 6, 42)
-                    eye = frame.crop(bounds)
-                    iris = [(x, y) for x in range(6) for y in range(5) if eye.getpixel((x, y))[0] < 100]
-                    self.assertTrue(iris)
-                    for axis, center, direction in [(0, 2.5, dx), (1, 2, dy)]:
-                        offset = sum(point[axis] for point in iris) / len(iris) - center
+                    resting = iris_center(forward.crop(bounds))
+                    moving = iris_center(frame.crop(bounds))
+                    for start, end, direction in zip(resting, moving, (dx, dy)):
                         if direction:
-                            self.assertGreaterEqual(offset * direction, 0.5)
+                            self.assertGreaterEqual((end - start) * direction, 0.5, f"eye at x={left} must move from rest")
                         else:
-                            self.assertAlmostEqual(offset, 0, delta=0.25)
+                            self.assertAlmostEqual(end, start, delta=0.25)
                     frame.paste(forward.crop(bounds), bounds)
                 self.assertEqual(frame.tobytes(), forward.tobytes(), "Only the eyes may change")
 
