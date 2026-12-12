@@ -2,24 +2,40 @@ import { type ClientBundle, serveClientBundle } from './client-bundle';
 import { resolveLang } from './i18n';
 import type { ProjectController } from './project/project.controller';
 import { renderPage, servePublicAsset } from './site';
+import { type createAnonymousTraffic, eligiblePageView, isResumePdfView } from './visits/anonymous-traffic';
 import type { VisitRecorder } from './visits/visit-recorder';
 
 type SiteFetchDependencies = {
   projects: () => Pick<ProjectController, 'getPageById' | 'patch' | 'delete'>;
   askChatBundle: ClientBundle | null;
-  visitRecorder?: Pick<VisitRecorder, 'observe'>;
+  anonymousTraffic: ReturnType<typeof createAnonymousTraffic>;
+  visitRecorder?: Pick<VisitRecorder, 'recordPage'>;
   trustCaddy: boolean;
-  recordPdf?: (req: Request, response: Response) => void;
 };
 
 type RequestPeer = { requestIP(req: Request): { address: string } | null };
 
-export function createSiteFetch({ projects, askChatBundle, visitRecorder, trustCaddy, recordPdf }: SiteFetchDependencies) {
-  function observePage(req: Request, response: Response, server: RequestPeer): Response {
-    if (!visitRecorder) return response;
+export function redirectLegacyMetrics(req: Request): Response {
+  const days = new URL(req.url).searchParams.get('days');
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: days === '30' ? '/admin/visits?days=30' : '/admin/visits',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+}
+
+export function createSiteFetch({ projects, askChatBundle, anonymousTraffic, visitRecorder, trustCaddy }: SiteFetchDependencies) {
+  function observePage(req: Request, response: Response, server: RequestPeer, path: string, aggregatePath = path): Response {
     try {
+      const page = eligiblePageView(req, response, path);
+      if (!page) return response;
+      anonymousTraffic.record(aggregatePath);
+      if (!visitRecorder) return response;
       const peerIp = trustCaddy ? req.headers.get('x-forwarded-for') : (server.requestIP(req)?.address ?? null);
-      visitRecorder.observe(req, response, peerIp);
+      visitRecorder.recordPage(req, page, peerIp);
     } catch {
       console.warn('Visits: observation failed');
     }
@@ -31,7 +47,7 @@ export function createSiteFetch({ projects, askChatBundle, visitRecorder, trustC
 
     if (pathname.startsWith('/public/')) {
       const asset = await servePublicAsset(pathname, req);
-      if (asset.headers.get('content-type') === 'application/pdf') recordPdf?.(req, asset);
+      if (isResumePdfView(req, asset, pathname)) anonymousTraffic.record('/resume.pdf');
       return asset;
     }
 
@@ -53,13 +69,14 @@ export function createSiteFetch({ projects, askChatBundle, visitRecorder, trustC
 
     const projectDetailMatch = pathname.match(/^\/projects\/(\d+)$/);
     if (projectDetailMatch) {
-      const page = await projects().getPageById(req, Number(projectDetailMatch[1]));
-      return observePage(req, page, server);
+      const projectId = Number(projectDetailMatch[1]);
+      const page = await projects().getPageById(req, projectId);
+      return observePage(req, page, server, pathname, `/projects/${projectId}`);
     }
 
     const page = await renderPage(pathname, resolveLang(req), req);
     if (page) {
-      return observePage(req, page, server);
+      return observePage(req, page, server, pathname);
     }
 
     return new Response('Not Found', { status: 404 });

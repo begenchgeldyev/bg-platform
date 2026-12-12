@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { migrate } from 'drizzle-orm/bun-sql/migrator';
-import { type VisitInput, VisitsRepository } from '../index';
+import { MetricsRepository, type VisitInput, VisitsRepository } from '../index';
 
 const databaseUrl = process.env.VISITS_TEST_DATABASE_URL;
 const now = new Date('2026-03-31T12:00:00.000Z');
@@ -27,6 +27,7 @@ function disposableDatabaseUrl(value: string) {
 describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => {
   let client: SQL;
   let repository: VisitsRepository;
+  let metrics: MetricsRepository;
   const exampleVisit: VisitInput = {
     ip: '192.0.2.1',
     path: '/',
@@ -46,6 +47,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     const db = drizzle(client);
     await migrate(db, { migrationsFolder: `${import.meta.dir}/../drizzle/migrations` });
     repository = new VisitsRepository(db);
+    metrics = new MetricsRepository(db);
   });
 
   afterAll(async () => {
@@ -53,7 +55,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
   });
 
   beforeEach(async () => {
-    await client`TRUNCATE visit_daily_totals, visits RESTART IDENTITY`;
+    await client`TRUNCATE visit_daily_totals, visits, daily_metrics RESTART IDENTITY`;
   });
 
   async function visit(at: string, input: Partial<VisitInput> = {}) {
@@ -71,11 +73,12 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     return client`SELECT date::text, views, visitors FROM visit_daily_totals ORDER BY date`;
   }
 
-  async function withLockProbe(run: (probe: VisitsRepository) => Promise<void>) {
+  async function withLockProbe(run: (probe: VisitsRepository, metricsProbe: MetricsRepository) => Promise<void>) {
     const probeClient = new SQL({ url: disposableDatabaseUrl(databaseUrl ?? ''), max: 1 });
     try {
       await probeClient`SET statement_timeout = '4s'`;
-      await run(new VisitsRepository(drizzle(probeClient)));
+      const db = drizzle(probeClient);
+      await run(new VisitsRepository(db), new MetricsRepository(db));
       expect(await probeClient`SHOW statement_timeout`).toEqual([{ statement_timeout: '4s' }]);
     } finally {
       await probeClient.close();
@@ -92,6 +95,35 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
 
       const id = await probe.record(exampleVisit);
       expect(await rawIds()).toEqual([id]);
+    });
+  });
+
+  test('cancels a blocked canonical write and increments exactly once after retry', async () => {
+    await withLockProbe(async (_probe, metricsProbe) => {
+      await client.begin(async (locker) => {
+        await locker`LOCK TABLE daily_metrics IN SHARE MODE`;
+        await expect(metricsProbe.record('/resume.pdf')).rejects.toMatchObject({ cause: { errno: '55P03' } });
+        expect(await metrics.list('2000-01-01', '2100-01-01')).toEqual([]);
+      });
+
+      await metricsProbe.record('/resume.pdf');
+      expect(await metricsProbe.list('2000-01-01', '2100-01-01')).toEqual([
+        { day: expect.any(String), path: '/resume.pdf', hits: 1, projectName: null },
+      ]);
+    });
+  });
+
+  test('cancels a blocked canonical list and can read after the lock is released', async () => {
+    const day = '2026-03-31';
+    await client`INSERT INTO daily_metrics (day, path, hits) VALUES (${day}, '/', 4)`;
+
+    await withLockProbe(async (_probe, metricsProbe) => {
+      await client.begin(async (locker) => {
+        await locker`LOCK TABLE daily_metrics IN ACCESS EXCLUSIVE MODE`;
+        await expect(Promise.resolve(metricsProbe.list(day, day))).rejects.toMatchObject({ cause: { errno: '55P03' } });
+      });
+
+      expect(await metricsProbe.list(day, day)).toEqual([{ day, path: '/', hits: 4, projectName: null }]);
     });
   });
 
@@ -294,6 +326,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     const locked = await visit('2026-03-01T03:00:00.000Z');
     const retained = await visit('2026-03-01T15:00:00.000Z', { ip: null });
     const firstBatch = { date: '2026-02-28', views: 1, visitors: 1 };
+    await client`INSERT INTO daily_metrics (day, path, hits) VALUES ('2025-03-30', '/resume.pdf', 12)`;
 
     await withLockProbe(async (probe) => {
       await client.begin(async (locker) => {
@@ -301,6 +334,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
         await expect(probe.rollupAndPrune(now)).rejects.toMatchObject({ cause: { errno: '55P03' } });
         expect(await rawIds()).toEqual([locked, retained]);
         expect(await dailyCounts()).toEqual([firstBatch]);
+        expect(await metrics.list('2025-03-30', '2025-03-30')).toEqual([]);
       });
 
       await probe.rollupAndPrune(now);
@@ -373,5 +407,71 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
 
     await repository.rollupAndPrune(new Date('2024-03-01T00:00:00.000Z'));
     expect(await dailyCounts()).toEqual([]);
+  });
+
+  test('expires canonical page and PDF history strictly before the UTC cutoff without raw visits', async () => {
+    await client`
+      INSERT INTO daily_metrics (day, path, hits) VALUES
+        ('2023-02-27', '/', 7),
+        ('2023-02-27', '/resume.pdf', 13),
+        ('2023-02-28', '/', 21),
+        ('2023-02-28', '/resume.pdf', 34),
+        ('2023-07-14', '/projects/123456', 3),
+        ('2024-02-29', '/resume', 55)
+    `;
+
+    await repository.rollupAndPrune(new Date('2024-02-29T00:00:00.000Z'));
+
+    const remaining = [
+      { day: '2023-02-28', path: '/', hits: 21, projectName: null },
+      { day: '2023-02-28', path: '/resume.pdf', hits: 34, projectName: null },
+      { day: '2023-07-14', path: '/projects/123456', hits: 3, projectName: null },
+      { day: '2024-02-29', path: '/resume', hits: 55, projectName: null },
+    ];
+    const history = () => metrics.list('2023-01-01', '2024-02-29');
+    expect(await history()).toHaveLength(4);
+    expect(await history()).toEqual(expect.arrayContaining(remaining));
+    expect(await rawIds()).toEqual([]);
+    expect(await dailyCounts()).toEqual([]);
+    await repository.rollupAndPrune(new Date('2024-02-29T00:00:00.000Z'));
+    expect(await history()).toHaveLength(4);
+    expect(await history()).toEqual(expect.arrayContaining(remaining));
+  });
+
+  test('cancels a blocked canonical prune without partial deletion or undoing an unrelated visit rollup', async () => {
+    await client`
+      INSERT INTO daily_metrics (day, path, hits) VALUES
+        ('2025-03-29', '/', 7), ('2025-03-30', '/resume.pdf', 13), ('2025-03-31', '/', 21)
+    `;
+    await visit('2026-03-01T03:00:00.000Z');
+
+    await withLockProbe(async (probe) => {
+      await client.begin(async (locker) => {
+        await locker`SELECT day FROM daily_metrics WHERE day = '2025-03-30' FOR UPDATE`;
+        await expect(probe.rollupAndPrune(now)).rejects.toMatchObject({ cause: { errno: '55P03' } });
+        expect(await metrics.list('2025-03-01', '2025-03-31')).toHaveLength(3);
+        expect(await rawIds()).toEqual([]);
+        expect(await dailyCounts()).toEqual([{ date: '2026-03-01', views: 1, visitors: 1 }]);
+      });
+
+      await probe.rollupAndPrune(now);
+      expect(await metrics.list('2025-03-01', '2025-03-31')).toEqual([{ day: '2025-03-31', path: '/', hits: 21, projectName: null }]);
+    });
+  });
+
+  test('bounds each canonical prune and drains the remaining rows on the next run', async () => {
+    await client`
+      INSERT INTO daily_metrics (day, path, hits)
+      SELECT DATE '2025-03-30', '/projects/' || id, 1 FROM generate_series(1, 1000) AS id
+      UNION ALL SELECT DATE '2025-03-29', '/resume.pdf', 21
+      UNION ALL SELECT DATE '2025-03-31', '/', 34
+    `;
+
+    await repository.rollupAndPrune(now);
+    expect(await metrics.list('2025-03-01', '2025-03-29')).toEqual([]);
+    expect(await metrics.list('2025-03-30', '2025-03-30')).toHaveLength(1);
+
+    await repository.rollupAndPrune(now);
+    expect(await metrics.list('2025-03-01', '2025-03-31')).toEqual([{ day: '2025-03-31', path: '/', hits: 34, projectName: null }]);
   });
 });

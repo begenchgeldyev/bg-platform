@@ -2,15 +2,14 @@ import { VisitsRepository } from '@bg/core';
 import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
-import { MetricsController } from './admin/metrics.controller';
-import { container, trustCaddy, visitsEnabled } from './app-container';
+import { anonymousTraffic, container, trustCaddy, visitsEnabled } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
 import { getClientBundle, serveClientBundle } from './client-bundle';
 import { ContributionsController } from './contributions/contributions.controller';
 import { handleLangRequest } from './lang-route';
 import { ProjectController } from './project/project.controller';
-import { createSiteFetch } from './site-fetch';
+import { createSiteFetch, redirectLegacyMetrics } from './site-fetch';
 import { startVisitMaintenance } from './visits/visit-maintenance';
 import { VisitRecorder } from './visits/visit-recorder';
 
@@ -46,9 +45,6 @@ Bun.serve({
       '/contributions': {
         GET: (req: Request) => container.resolve(ContributionsController).get(req),
       },
-      '/views': {
-        POST: (req: Request, server: Server<undefined>) => container.resolve(MetricsController).view(req, clientIp(req, server)),
-      },
       '/auth/login': {
         POST: (req: Request, server: Server<undefined>) => container.resolve(AuthController).login(req, clientIp(req, server)),
       },
@@ -68,8 +64,8 @@ Bun.serve({
     {
       '/assets/ask-chat.js': (req: Request) => serveClientBundle(req, askChatBundle),
       '/admin/metrics': {
-        GET: (req: Request) => container.resolve(MetricsController).page(req),
-        HEAD: (req: Request) => container.resolve(MetricsController).page(req),
+        GET: redirectLegacyMetrics,
+        HEAD: redirectLegacyMetrics,
       },
       '/admin': {
         GET: (req: Request) => container.resolve(AdminController).page(req),
@@ -85,9 +81,9 @@ Bun.serve({
   fetch: createSiteFetch({
     projects: () => container.resolve(ProjectController),
     askChatBundle,
+    anonymousTraffic,
     visitRecorder: visitsEnabled ? container.resolve(VisitRecorder) : undefined,
     trustCaddy,
-    recordPdf: (req, response) => container.resolve(MetricsController).recordPdf(req, response),
   }),
 });
 

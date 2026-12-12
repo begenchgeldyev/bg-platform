@@ -2,11 +2,11 @@
   [data-visits-board] { --line:rgb(80 80 80 / .55); --muted:#d1d1d1; --dim:#aaa; --paper:#0e0e0e; color:#f2f1f0; font-variant-numeric:tabular-nums; min-width:0; }
   [data-visits-board] [hidden] { display:none; }
     [data-visits-board] :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
-    .visit-heading,.visit-section-title,.visit-pager,.visit-actions,.visit-key,.visit-axis { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+    .visit-heading,.visit-section-title,.visit-pager,.visit-actions,.visit-axis { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
     .visit-heading { align-items:flex-end; padding:0 0 1.25rem; }
     .visit-heading h1 { font-size:clamp(1.5rem,3vw,2rem); font-weight:700; letter-spacing:-.04em; }
     .visit-heading>div:last-child { text-align:right; }
-    .visit-heading p,.visit-section p,.visit-note,.visit-key,.visit-axis,.visit-section-title>span,.visit-pager { font-size:.8125rem; color:var(--muted); line-height:1.55; }
+    .visit-heading p,.visit-section p,.visit-note,.visit-axis,.visit-section-title>span,.visit-pager { font-size:.8125rem; color:var(--muted); line-height:1.55; }
     .visit-heading a,.visit-error a,.visit-counts summary { text-underline-offset:.25em; text-decoration:underline; }
     .visit-heading a,.visit-counts summary { min-height:44px; display:inline-flex; align-items:center; font-size:.875rem; }
     #visit-overview { display:grid; gap:1.5rem; }
@@ -23,8 +23,6 @@
     .visit-section h2,.visit-section h3,.visit-subhead { font-size:1rem; font-weight:700; }
     .visit-subhead { margin:0 0 .625rem; }
     .visit-section-title { margin-bottom:.875rem; border-bottom:1px solid var(--line); padding-bottom:.625rem; }
-    .visit-key { justify-content:flex-start; }
-    .visit-key span:first-child { color:var(--accent); }
     .visit-plot { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.75rem; margin:.75rem 0 .25rem; }
   .visit-plot-scale { display:flex; flex-direction:column; justify-content:space-between; font-size:.75rem; text-align:right; color:var(--dim); }
     .visit-plot svg { width:100%; height:9rem; border-block:1px solid var(--line); background:linear-gradient(to bottom,transparent 49.5%,var(--line) 50%,transparent 50.5%); }

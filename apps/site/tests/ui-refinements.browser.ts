@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import type { Project } from '@bg/core';
 import { AdminController } from '../admin/admin.controller';
-import { MetricsController } from '../admin/metrics.controller';
+import { AdminVisitsController } from '../admin/admin-visits.controller';
 import { ProjectController, type ProjectControllerRepository } from '../project/project.controller';
 import { renderPage, servePublicAsset } from '../site';
 
@@ -40,16 +40,31 @@ const repository: ProjectControllerRepository = {
 const visitor = new ProjectController(repository, async () => 'visitor');
 const owner = new ProjectController(repository, async () => 'editor');
 const admin = new AdminController({ projectsRepository: repository, projectAccess: async () => 'editor' });
-const metrics = new MetricsController({
-  canRead: async () => true,
-  rateLimiter: { take: () => ({ ok: true }) },
-  metrics: {
-    record: async () => {},
+const emptyCounts = { views: 0, visitors: 0 };
+const visits = new AdminVisitsController({
+  projectAccess: async () => 'editor',
+  visitsEnabled: false,
+  canReadMetrics: async () => true,
+  metricsRepository: {
     list: async (from, to) => [
       { day: from, path: '/', hits: 17, projectName: null },
       { day: to, path: '/projects/1', hits: 4, projectName: base.name },
       { day: to, path: '/resume.pdf', hits: 2, projectName: null },
     ],
+  },
+  visitsRepository: {
+    getOverview: async () => ({
+      today: emptyCounts,
+      last7Days: emptyCounts,
+      last30Days: emptyCounts,
+      onlineNow: 0,
+      daily: [],
+      paths: [],
+      devices: [],
+      languages: [],
+      sources: [],
+    }),
+    listJournal: async () => ({ rows: [], total: 0, page: 1 }),
   },
 });
 const server = Bun.serve({
@@ -57,11 +72,10 @@ const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === '/admin/metrics') return metrics.page(req);
-    if (url.pathname === '/api/views') return metrics.view(req, 'fixture');
     if (req.method !== 'GET') return new Response(null, { status: 405 });
     if (url.pathname.startsWith('/public/')) return servePublicAsset(url.pathname);
     if (url.pathname === '/admin') return admin.page(req);
+    if (url.pathname === '/admin/visits') return visits.page(req);
     if (url.pathname.startsWith('/projects/'))
       return (url.searchParams.has('owner') ? owner : visitor).getPageById(req, Number(url.pathname.split('/').at(-1)));
     const lang = req.headers.get('cookie')?.includes('lang=ru') ? 'ru' : 'en';
@@ -210,19 +224,22 @@ try {
     await page.goto('/admin');
     assert.equal(await page.locator('#admin-icon-grid, #admin-project-list .material-symbols-outlined').count(), 0);
     assert.equal(await page.locator('#admin-project-list button').count(), projects.length);
-    await page.getByRole('link', { name: 'Metrics' }).click();
-    assert.deepEqual(await page.locator('dd').allTextContents(), ['21', '2']);
-    assert.equal(await page.locator('tbody tr').count(), 7);
+    const adminNav = page.getByRole('navigation', { name: 'Admin sections' });
+    const traffic = page.getByRole('region', { name: 'Traffic', exact: true });
+    await adminNav.getByRole('link', { name: 'Visits' }).click();
+    assert.deepEqual(await traffic.locator('dd').allTextContents(), ['21', '2']);
+    assert.equal(await traffic.locator('tbody tr').count(), 7);
+    await page.getByText('Detailed visit capture is paused.', { exact: true }).waitFor();
     await page.setViewportSize({ width: 320, height: 800 });
     await page.getByRole('link', { name: '30 days' }).press('Enter');
-    await page.waitForURL('**/admin/metrics?days=30');
-    await page.locator('summary').click();
-    assert.equal(await page.locator('tbody tr').count(), 30);
+    await page.waitForURL('**/admin/visits?days=30');
+    await traffic.getByText('Daily totals', { exact: true }).click();
+    assert.equal(await traffic.locator('tbody tr').count(), 30);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.locator('main a[href="/admin"]').click();
+    await adminNav.getByRole('link', { name: 'Projects' }).click();
     await page.locator('#admin-project-list button').first().waitFor();
-    console.log('PASS Metrics navigation, daily totals and 30-day mobile layout');
+    console.log('PASS Visits navigation, daily totals and 30-day mobile layout');
     const github = page.locator('#admin-form-github-url');
     const live = page.locator('#admin-form-live-url');
     const save = page.locator('#admin-save-btn');

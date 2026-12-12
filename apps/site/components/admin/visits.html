@@ -6,7 +6,12 @@
     <div><h1>Visits</h1><p>Public page views. All times are UTC.</p></div>
     <div><p>Updated at {{ time }} UTC</p><a href="#visit-journal">Visit journal <span aria-hidden="true">↓</span></a></div>
   </div>
-  <div id="visit-overview">{{ overview }}</div>
+  {{ traffic }}
+  <section>
+    <h2 class="visit-subhead">Detailed visits</h2>
+    {{ capturePaused }}
+    <div id="visit-overview">{{ overview }}</div>
+  </section>
   <section class="visit-section visit-journal">
     <h2 id="visit-journal" tabindex="-1">Visit journal</h2>
     <p>Detailed visits are kept for 30 days. Filters apply only to the journal.</p>

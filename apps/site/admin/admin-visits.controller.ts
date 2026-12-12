@@ -1,8 +1,9 @@
-import type { ProjectAccessResolver, VisitsJournalFilter, VisitsRepository } from '@bg/core';
+import type { MetricsRepository, ProjectAccessResolver, VisitsJournalFilter, VisitsRepository } from '@bg/core';
 import { readJsonWithin, refuseCrossSite } from '../http/requests';
 import { renderComponentTemplate } from '../site';
 import { normalizeIp } from '../visits/routable-ip';
 import { renderAdminAccess, renderAdminHeader, renderAdminPage } from './admin-page';
+import { renderTraffic } from './traffic';
 import { renderJournal, renderOverview } from './visits-view';
 
 const headers = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
@@ -54,6 +55,9 @@ export class AdminVisitsController {
   constructor(
     private readonly deps: {
       visitsRepository: Pick<VisitsRepository, 'getOverview' | 'listJournal'>;
+      metricsRepository: Pick<MetricsRepository, 'list'>;
+      canReadMetrics: (req: Request) => Promise<boolean>;
+      visitsEnabled: boolean;
       trustCaddy?: boolean;
       projectAccess: ProjectAccessResolver;
     },
@@ -64,17 +68,25 @@ export class AdminVisitsController {
     if (req.method === 'HEAD') return new Response(null, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     if (access !== 'editor') return renderAdminAccess(req, access);
     const now = new Date();
-    const [overview, journal] = await Promise.allSettled([
+    const days = new URL(req.url).searchParams.get('days') === '30' ? 30 : 7;
+    const retryUrl = days === 30 ? '/admin/visits?days=30' : '/admin/visits';
+    const [traffic, overview, journal] = await Promise.allSettled([
+      this.traffic(req, days, now),
       this.deps.visitsRepository.getOverview(now),
       this.deps.visitsRepository.listJournal({}, now),
     ]);
     const content = await renderComponentTemplate('admin/visits.html', {
       header: await renderAdminHeader('Visits'),
       time: now.toISOString().slice(11, 16),
+      traffic:
+        traffic.status === 'fulfilled'
+          ? traffic.value
+          : `<p role="alert" class="visit-error">Couldn’t load the traffic summary. <a href="${retryUrl}">Try again</a></p>`,
+      capturePaused: this.deps.visitsEnabled ? '' : '<p class="visit-note">Detailed visit capture is paused.</p>',
       overview:
         overview.status === 'fulfilled'
           ? renderOverview(overview.value, now)
-          : '<p role="alert" class="visit-error">Couldn’t load the traffic summary. <a href="/admin/visits">Try again</a></p>',
+          : `<p role="alert" class="visit-error">Couldn’t load the detailed visit summary. <a href="${retryUrl}">Try again</a></p>`,
       journal: journal.status === 'fulfilled' ? await renderJournal(journal.value, {}) : '',
       journalError: journal.status === 'rejected' ? 'Couldn’t load visits.' : '',
       retryHidden: journal.status === 'fulfilled' ? 'hidden' : '',
@@ -82,6 +94,13 @@ export class AdminVisitsController {
       script: await renderComponentTemplate('admin/visits-script.html'),
     });
     return renderAdminPage(req, content, 'Visits — Admin');
+  }
+
+  private async traffic(req: Request, days: 7 | 30, now: Date) {
+    if (!(await this.deps.canReadMetrics(req))) return '';
+    const dates = Array.from({ length: days }, (_, i) => new Date(now.getTime() - (days - i - 1) * 86400000).toISOString().slice(0, 10));
+    const rows = await this.deps.metricsRepository.list(dates[0], dates[days - 1]);
+    return renderComponentTemplate('admin/metrics.html', renderTraffic(dates, rows));
   }
 
   async journal(req: Request) {

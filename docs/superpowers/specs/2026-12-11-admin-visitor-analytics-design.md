@@ -2,7 +2,7 @@
 
 ## Intent
 
-Add a visitor information board to the existing Admin so the owner can inspect both traffic trends and individual visits. The site currently has no visitor analytics, request journal or third-party analytics integration, so historical visits cannot be reconstructed. Collection starts when this feature is deployed.
+Consolidate the anonymous site metrics from PR #47 with a private visit journal in Admin, so the owner can inspect both traffic trends and individual visits. Keep existing page and Resume PDF counts. Historical detailed visits cannot be reconstructed; detailed collection starts only when explicitly enabled.
 
 Visitors do not have accounts or names in the site. “Who visited” means technical visit details, not a person's verified identity.
 
@@ -15,8 +15,8 @@ Visitors do not have accounts or names in the site. “Who visited” means tech
 
 ## Existing constraints
 
-- The app is a Bun SSR server with Drizzle ORM and PostgreSQL. It currently has only `projects`, `users` and `policies` tables.
-- `GET /admin` is the only Admin route. It currently contains the project editor and has no section navigation.
+- The app is a Bun SSR server with Drizzle ORM and PostgreSQL. PR #47 already stores anonymous daily counts in `daily_metrics`.
+- `/admin` contains the project editor. The existing `/admin/metrics` URL redirects to `/admin/visits`, preserving the 30-day selection when requested.
 - Admin uses the existing signed owner session and `projectAccess` authorization boundary. It is English-only, `no-store`, `noindex` and has no page transitions.
 - There is only one authenticated identity, the owner. Visitor analytics must not introduce visitor accounts or a visitor identity system.
 - Public page availability takes precedence over analytics. A database, aggregation or GeoIP failure must not turn a successful public page into an error.
@@ -43,7 +43,7 @@ Visitors do not have accounts or names in the site. “Who visited” means tech
 
 ## Collection scope
 
-Record a visit only when all of these apply:
+Count a page view anonymously, and record a detailed visit if collection is enabled, only when all of these apply:
 
 - the request method is `GET`;
 - the route is a public HTML page, including the home page, Resume, Projects and public Project detail pages;
@@ -52,7 +52,7 @@ Record a visit only when all of these apply:
 - the visitor is not the authenticated owner;
 - the visitor is not an obvious automated bot identified by a conservative User-Agent filter.
 
-Analytics recording observes the completed routing decision. It does not duplicate the public route registry or infer a page view before the response status and content type are known. Both `200` and `304` represent a browser displaying the page, so each creates a visit even though a `304` has no response body. HEAD requests, redirects, hidden-project 404s and other responses are not recorded.
+Analytics observes the completed routing decision. It does not infer a view before the response status and content type are known. A `304` can display a cached page even though it has no body. Each eligible response contributes at most one anonymous page view and one optional detailed visit; the old browser beacon does not record anything. HEAD requests, redirects, hidden-project 404s and other responses are not counted as page views. The existing separately qualified Resume PDF counter remains server-side.
 
 Server-side collection measures eligible page loads, not guaranteed human attention. In particular, the site's speculative prerendering can produce a page load before navigation is activated. The first version accepts this approximation rather than adding a browser beacon.
 
@@ -94,7 +94,7 @@ The implementation plan may select a provider that supports HTTPS and country/ci
 Use two conceptual data sets:
 
 1. **Detailed visits**, containing the raw fields above and retained for 30 days.
-2. **Daily totals**, containing anonymized counts and dimensions needed by the information board and retained for 12 months. They contain no raw IP address or User-Agent.
+2. **Daily totals**, containing anonymized counts and dimensions needed by the information board and retained for 12 months. They contain no raw IP address or User-Agent. `daily_metrics` is the sole source of anonymous page and Resume PDF totals, including pre-upgrade history. Detailed rollups are separate and do not add to the canonical page totals.
 
 Daily totals preserve at least:
 
@@ -113,7 +113,7 @@ Introduce two Admin sections:
 - **Projects** keeps the current project editor at `/admin`.
 - **Visits** is a new owner-only page at `/admin/visits`.
 
-Both sections share the existing Admin document policy and visible section navigation. Anonymous and read-only requests receive the same access treatment as the current Admin page. No additional Admin role or user-management feature is introduced.
+Both sections share the existing Admin document policy and visible section navigation. Anonymous and read-only requests receive the same access treatment as the current Admin page. Within Visits, reading the anonymous Traffic report also requires the existing metrics read permission. No additional Admin role or user-management feature is introduced.
 
 The Visits section contains:
 
@@ -152,13 +152,14 @@ The future Pantheon integration should use a separate server-to-server HTTPS rea
 
 Add committed Drizzle migrations and apply them through the existing deployment migration flow. Document any required GeoIP environment variables in the infrastructure example and deployment documentation without adding real credentials.
 
-The feature starts with empty analytics after deployment. Existing projects, owner authorization, public routing and editing behavior remain unchanged.
+Apply the Visits migration after PR #47's unchanged migration. Do not reset the existing anonymous totals. Document that earlier page counts came from visible JavaScript-enabled documents and later counts measure eligible server responses. Keep detailed collection off until the public privacy notice is in place and the owner explicitly enables it; GeoIP has its own activation prerequisites. Existing project editing and underlying authorization policies remain unchanged.
 
 ## Verification
 
 Use focused Bun tests and browser checks to establish that:
 
-- eligible public HTML GET responses with `200` and `304` each create exactly one detailed visit;
+- eligible public HTML GET responses with `200` and `304` each create exactly one anonymous count regardless of the opt-in flag and exactly one detailed visit when it is on; stale beacons do not increment counts;
+- upgrading a database with PR #47 applied preserves existing page-view and Resume PDF totals;
 - Admin, API, assets, HEAD, redirects, 404s, hidden projects, bots and the authenticated owner are excluded;
 - visited query strings and referrer query strings are not retained;
 - public responses still succeed when analytics writes or GeoIP fail;

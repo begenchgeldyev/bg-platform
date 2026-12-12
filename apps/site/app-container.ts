@@ -1,7 +1,6 @@
 import { Container, canAccess, db, MetricsRepository, ProjectsRepository, projectAccess, resolveEmail, VisitsRepository } from '@bg/core';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
-import { MetricsController } from './admin/metrics.controller';
 import { AskController } from './ask/ask.controller';
 import { createAskModel } from './ask/model-config';
 import { loadResumeText } from './ask/resume-knowledge';
@@ -10,6 +9,7 @@ import { createContributionsCache, createGitHubContributionsFetcher, GITHUB_USER
 import { ContributionsController } from './contributions/contributions.controller';
 import { createRateLimiter } from './http/rate-limit';
 import { ProjectController } from './project/project.controller';
+import { createAnonymousTraffic } from './visits/anonymous-traffic';
 import { createGeoIpLookup } from './visits/geo-ip';
 import { VisitRecorder } from './visits/visit-recorder';
 
@@ -34,6 +34,8 @@ container.registerFactory(ProjectsRepository, () => {
 });
 
 container.registerFactory(VisitsRepository, () => new VisitsRepository(db));
+container.registerFactory(MetricsRepository, () => new MetricsRepository(db));
+export const anonymousTraffic = createAnonymousTraffic(container.resolve(MetricsRepository));
 if (visitsEnabled) registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
 
 container.registerFactory(ProjectController, (c) => {
@@ -47,21 +49,14 @@ container.registerFactory(AdminController, (c) => {
   });
 });
 
-container.registerFactory(
-  MetricsController,
-  () =>
-    new MetricsController({
-      metrics: new MetricsRepository(db),
-      canRead: async (req) => Boolean(resolveEmail(req)) && canAccess(req, { actions: 'read', resource: 'metrics' }),
-      rateLimiter: createRateLimiter({ limit: 120, windowMs: 60_000 }),
-    }),
-);
-
 container.registerFactory(AdminVisitsController, (c) => {
   return new AdminVisitsController({
     visitsRepository: c.resolve(VisitsRepository),
+    metricsRepository: c.resolve(MetricsRepository),
+    canReadMetrics: async (req) => Boolean(resolveEmail(req)) && canAccess(req, { actions: 'read', resource: 'metrics' }),
     projectAccess,
     trustCaddy,
+    visitsEnabled,
   });
 });
 

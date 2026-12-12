@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { VisitInput } from '@bg/core';
-import { createSiteFetch } from './site-fetch';
+import { createSessionToken, SESSION_COOKIE, type VisitInput } from '@bg/core';
+import { createSiteFetch, redirectLegacyMetrics } from './site-fetch';
 import { VisitRecorder } from './visits/visit-recorder';
 
 const peer = '192.0.2.42';
@@ -9,10 +9,11 @@ const request = (path: string, init?: RequestInit) => new Request(`https://portf
 const html = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Example': 'kept' } });
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function fixture(visitRecorder?: Pick<VisitRecorder, 'observe'>, trustCaddy = false) {
+function fixture(visitRecorder?: Pick<VisitRecorder, 'recordPage'>, trustCaddy = false) {
   const project = html('<!doctype html><title>Project</title>');
   const hidden = new Response('Not Found', { status: 404 });
   const calls: Array<[string, number]> = [];
+  const counts: string[] = [];
   const fetch = createSiteFetch({
     projects: () => ({
       getPageById: async (_req, id) => (id === 42 ? project : hidden),
@@ -28,8 +29,9 @@ function fixture(visitRecorder?: Pick<VisitRecorder, 'observe'>, trustCaddy = fa
     askChatBundle: { code: 'void 0;', url: '/assets/ask-chat.example.js', etag: '"example"' },
     visitRecorder,
     trustCaddy,
+    anonymousTraffic: { record: (path: string) => void counts.push(path) },
   });
-  return { fetch, project, hidden, calls };
+  return { fetch, project, hidden, calls, counts };
 }
 
 function recorderFor(record: (input: VisitInput) => Promise<number>) {
@@ -37,7 +39,7 @@ function recorderFor(record: (input: VisitInput) => Promise<number>) {
 }
 
 test.each([false, true])('serves pages without reading visitor IP when collection is paused (trustCaddy=%s)', async (trustCaddy) => {
-  const { fetch, project } = fixture(undefined, trustCaddy);
+  const { fetch, project, counts } = fixture(undefined, trustCaddy);
   let peerReads = 0;
   let forwardedReads = 0;
   const server = {
@@ -58,18 +60,88 @@ test.each([false, true])('serves pages without reading visitor IP when collectio
 
   const resume = await fetch(withForwardedIp('/resume'), server);
   expect(resume.status).toBe(200);
-  expect(await resume.text()).toContain('<!DOCTYPE html>');
+  const document = await resume.text();
+  expect(document).toContain('<!DOCTYPE html>');
+  expect(document).not.toContain('/api/views');
   expect(await fetch(withForwardedIp('/projects/42'), server)).toBe(project);
   expect(peerReads).toBe(0);
   expect(forwardedReads).toBe(0);
+  expect(counts).toEqual(['/resume', '/projects/42']);
+});
+
+test('one observation counts page routes anonymously and records at most one optional detail without owner or bot traffic', async () => {
+  const previous = process.env.ADMIN_SECRET;
+  const secret = 'synthetic-owner-secret';
+  process.env.ADMIN_SECRET = secret;
+  try {
+    const raw: string[] = [];
+    const { fetch, counts, project } = fixture(recorderFor(async (visit) => raw.push(visit.path)));
+    let excludedPeerReads = 0;
+    const excludedPeer = {
+      requestIP: () => {
+        excludedPeerReads++;
+        return { address: peer };
+      },
+    };
+    expect(await fetch(request('/projects/0042?ignored=value'), socket)).toBe(project);
+    expect(
+      (await fetch(request('/resume', { headers: { Cookie: `${SESSION_COOKIE}=${createSessionToken(secret)}` } }), excludedPeer)).status,
+    ).toBe(200);
+    expect((await fetch(request('/resume', { headers: { 'User-Agent': 'ExampleBot/1.0' } }), excludedPeer)).status).toBe(200);
+    const staleBeacon = await fetch(
+      request('/api/views', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify('/resume') }),
+      socket,
+    );
+    expect(staleBeacon.status).toBe(404);
+    expect(excludedPeerReads).toBe(0);
+    await turn();
+    expect(counts).toEqual(['/projects/42']);
+    expect(raw).toEqual(['/projects/0042']);
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_SECRET;
+    else process.env.ADMIN_SECRET = previous;
+  }
+});
+
+test('preserves qualified Resume PDF counts without recording a detailed visit', async () => {
+  const raw: string[] = [];
+  const { fetch, counts } = fixture(recorderFor(async (visit) => raw.push(visit.path)));
+  const pdf = '/public/Begench-Geldyev-Resume.pdf';
+  const legacy = '/public/Begench%20Geldyev%28CV%29.pdf';
+  const previous = process.env.ADMIN_SECRET;
+  const secret = 'synthetic-owner-secret';
+  process.env.ADMIN_SECRET = secret;
+  try {
+    const response = await fetch(request(pdf, { headers: { Cookie: `${SESSION_COOKIE}=${createSessionToken(secret)}` } }), socket);
+    expect(response.status).toBe(200);
+    const etag = response.headers.get('etag');
+    expect(etag).not.toBeNull();
+    expect((await fetch(request(pdf, { headers: { 'If-None-Match': etag ?? '' } }), socket)).status).toBe(304);
+    const firstRange = await fetch(request(legacy, { headers: { Range: 'bytes=0-9' } }), socket);
+    expect(firstRange.status).toBe(206);
+    expect(firstRange.headers.get('content-range')).toStartWith('bytes 0-9/');
+    expect(await firstRange.arrayBuffer()).toHaveProperty('byteLength', 10);
+    expect((await fetch(request(pdf, { headers: { Range: 'bytes=10-19' } }), socket)).status).toBe(206);
+    expect((await fetch(request(pdf, { method: 'HEAD' }), socket)).body).toBeNull();
+    expect((await fetch(request(pdf, { headers: { 'Sec-Purpose': 'prefetch;prerender' } }), socket)).status).toBe(200);
+    await fetch(request(pdf, { method: 'POST' }), socket);
+    await fetch(request('/public//Begench-Geldyev-Resume.pdf'), socket);
+    expect((await fetch(request('/public/missing.pdf'), socket)).status).toBe(404);
+    await turn();
+    expect(counts).toEqual(['/resume.pdf', '/resume.pdf', '/resume.pdf']);
+    expect(raw).toEqual([]);
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_SECRET;
+    else process.env.ADMIN_SECRET = previous;
+  }
 });
 
 test('observes the untouched public SSR response once for a static page, revalidation and Project detail', async () => {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
-    const observed: Array<[Request, Response, string | null]> = [];
-    const { fetch, project } = fixture({ observe: (...args) => void observed.push(args) });
+    const observed: Array<[Request, string, string | null]> = [];
+    const { fetch, project, counts } = fixture({ recordPage: (req, page, ip) => void observed.push([req, page.path, ip]) });
     const req = request('/resume');
     const original = await fetch(req, socket);
     const etag = original.headers.get('etag');
@@ -86,12 +158,11 @@ test('observes the untouched public SSR response once for a static page, revalid
     const detail = request('/projects/42');
     expect(await fetch(detail, socket)).toBe(project);
     expect(observed).toEqual([
-      [req, original, peer],
-      [revalidation, cached, peer],
-      [detail, project, peer],
+      [req, '/resume', peer],
+      [revalidation, '/resume', peer],
+      [detail, '/projects/42', peer],
     ]);
-    expect(observed[0]?.[1]).toBe(original);
-    expect(observed[1]?.[1]).toBe(cached);
+    expect(counts).toEqual(['/resume', '/resume', '/projects/42']);
     expect(await original.text()).toContain('<!DOCTYPE html>');
     expect(await project.text()).toContain('<title>Project</title>');
   } finally {
@@ -100,10 +171,25 @@ test('observes the untouched public SSR response once for a static page, revalid
   }
 });
 
+test('redirects legacy Admin Metrics without exposing data or forwarding arbitrary query parameters', () => {
+  for (const [method, query, location] of [
+    ['GET', '?days=30&next=https://example.com', '/admin/visits?days=30'],
+    ['HEAD', '?days=7', '/admin/visits'],
+    ['GET', '?days=300', '/admin/visits'],
+  ]) {
+    const response = redirectLegacyMetrics(request(`/admin/metrics${query}`, { method }));
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(location);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-robots-tag')).toBe('noindex');
+    expect(response.body).toBeNull();
+  }
+});
+
 test('counts full static revalidation but not redirects, Admin, API HTML, assets, health checks, HEAD or missing Projects', async () => {
   const visits: string[] = [];
   const recorder = recorderFor(async (visit) => visits.push(visit.path));
-  const { fetch, hidden, calls } = fixture(recorder);
+  const { fetch, hidden, calls, counts } = fixture(recorder);
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
@@ -132,6 +218,7 @@ test('counts full static revalidation but not redirects, Admin, API HTML, assets
     );
     await turn();
     expect(visits).toEqual(['/resume', '/resume']);
+    expect(counts).toEqual(['/resume.pdf', '/resume', '/resume']);
   } finally {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;

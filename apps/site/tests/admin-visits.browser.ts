@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { ProjectAccess, VisitsJournalFilter, VisitsJournalPage, VisitsOverview } from '@bg/core';
+import type { DailyMetric, ProjectAccess, VisitsJournalFilter, VisitsJournalPage, VisitsOverview } from '@bg/core';
 import { AdminController } from '../admin/admin.controller';
 import { AdminVisitsController } from '../admin/admin-visits.controller';
 import { servePublicAsset } from '../site';
@@ -34,13 +34,30 @@ const overview: VisitsOverview = {
   devices: [{ label: 'Desktop', views: 28 }],
 };
 let access: ProjectAccess = 'editor';
+let metricsAllowed = true;
 let fail = false;
 let initialEmpty = false;
 let overviewReads = 0;
+let metricsReads = 0;
+const now = Date.now();
+const metricDate = (daysAgo: number) => new Date(now - daysAgo * 86400000).toISOString().slice(0, 10);
+const metrics: DailyMetric[] = [
+  { day: metricDate(0), path: '/', hits: 17, projectName: null },
+  { day: metricDate(1), path: '/resume.pdf', hits: 2, projectName: null },
+  { day: metricDate(12), path: '/resume.pdf', hits: 12, projectName: null },
+];
 const filters: VisitsJournalFilter[] = [];
 const projectAccess = async () => access;
 const controller = new AdminVisitsController({
   projectAccess,
+  visitsEnabled: true,
+  canReadMetrics: async () => metricsAllowed,
+  metricsRepository: {
+    async list(from, to) {
+      metricsReads++;
+      return metrics.filter((row) => row.day >= from && row.day <= to);
+    },
+  },
   visitsRepository: {
     async getOverview() {
       overviewReads++;
@@ -111,18 +128,36 @@ try {
   });
   page.on('pageerror', (error: Error) => errors.push(error.message));
   const nav = page.getByRole('navigation', { name: 'Admin sections' });
+  const period = page.getByRole('navigation', { name: 'Reporting period' });
+  const traffic = page.getByRole('region', { name: 'Traffic', exact: true });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const journal = page.locator('#visit-results');
   const waitRange = (text: string) => journal.getByText(text, { exact: true }).waitFor();
   await page.goto('/admin');
   assert.equal(await nav.getByRole('link', { name: 'Projects' }).getAttribute('aria-current'), 'page');
+  assert.equal(await page.getByRole('link', { name: 'Metrics', exact: true }).count(), 0);
   await nav.getByRole('link', { name: 'Visits' }).press('Enter');
   await waitRange('Visits 1–25 of 28');
   const snapshot = await page.locator('#visit-overview').innerHTML();
+  const trafficSnapshot = await traffic.locator('dl').innerHTML();
   assert.equal(await nav.getByRole('link', { name: 'Visits' }).getAttribute('aria-current'), 'page');
-  await page.getByText('Daily counts', { exact: true }).press('Space');
+  assert.equal(await period.getByRole('link', { name: '7 days' }).getAttribute('aria-current'), 'true');
+  assert.deepEqual(await traffic.locator('dd').allTextContents(), ['17', '2']);
+  assert.equal(await page.locator('main main').count(), 0);
+  await traffic.getByText('Daily totals', { exact: true }).press('Space');
+  await traffic.getByRole('columnheader', { name: 'Resume PDF' }).waitFor();
+  assert.equal(await traffic.locator('tbody tr').count(), 7);
+  const todayRow = traffic.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /^Today \(/ }) });
+  assert.deepEqual(await todayRow.getByRole('cell').allTextContents(), ['17', '0']);
+  await traffic.getByText('Daily totals', { exact: true }).press('Enter');
+  const trend = page.getByRole('img', { name: /^Daily estimated visitors from detailed visits/ });
+  assert.equal(await trend.locator('polyline').count(), 1);
+  assert.equal(await trend.locator('circle').count(), overview.daily.length);
+  assert.equal(await trend.locator('rect').count(), 0);
+  const visitorEstimates = page.getByText('Daily visitor estimates', { exact: true });
+  await visitorEstimates.press('Space');
   await page.getByRole('columnheader', { name: 'Est. visitors' }).waitFor();
-  await page.getByText('Daily counts', { exact: true }).press('Enter');
+  await visitorEstimates.press('Enter');
   await button('Details').first().press('Enter');
   assert.equal(await button('Hide details').evaluate((e: Element) => e === document.activeElement), true);
   assert.equal(await page.locator('.visit-detail:visible dd').last().textContent(), visits[0].userAgent);
@@ -160,8 +195,10 @@ try {
   await waitRange('Visits 1–25 of 28');
   assert.equal(await ip.inputValue(), '');
   assert.equal(await page.locator('#visit-overview').innerHTML(), snapshot);
+  assert.equal(await traffic.locator('dl').innerHTML(), trafficSnapshot);
   assert.equal(overviewReads, 1);
-  console.log('PASS desktop navigation, daily counts, details, keyboard paging/focus, filters, retry, unchanged overview');
+  assert.equal(metricsReads, 1);
+  console.log('PASS desktop navigation, daily totals, details, keyboard paging/focus, filters, retry, unchanged summaries');
 
   await page.setViewportSize({ width: 320, height: 780 });
   await button('Details').first().click();
@@ -194,14 +231,36 @@ try {
     urls.some((url) => url.includes('192.0.2.') || url.includes('2001:db8')),
     false,
   );
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await period.getByRole('link', { name: '30 days' }).press('Enter');
+  await page.waitForURL('**/admin/visits?days=30');
+  assert.equal(await period.getByRole('link', { name: '30 days' }).getAttribute('aria-current'), 'true');
+  assert.deepEqual(await traffic.locator('dd').allTextContents(), ['17', '14']);
+  await traffic.getByText('Daily totals', { exact: true }).press('Space');
+  assert.equal(await traffic.locator('tbody tr').count(), 30);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await period.getByRole('link', { name: '7 days' }).press('Enter');
+  await page.waitForURL('**/admin/visits');
+  assert.deepEqual(await traffic.locator('dd').allTextContents(), ['17', '2']);
   await nav.getByRole('link', { name: 'Projects' }).click();
   await page.locator('[data-admin-app]').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   initialEmpty = true;
   await nav.getByRole('link', { name: 'Visits' }).click();
-  await page.getByText('No visits recorded yet.', { exact: false }).waitFor();
+  await page.getByText('No detailed visits in this period.', { exact: true }).waitFor();
   assert.equal(await page.locator('.visit-metrics strong').innerText(), '0');
+  assert.deepEqual(await traffic.locator('dd').allTextContents(), ['17', '2']);
   initialEmpty = false;
-  console.log('PASS 320px wrapping, no IP in requests URLs/storage, Projects return, confirmed empty collection');
+  console.log('PASS 320px wrapping, 7/30-day navigation, older PDF totals, no IP in request URLs/storage, empty detailed collection');
+
+  metricsAllowed = false;
+  const allowedReads = metricsReads;
+  await page.goto('/admin/visits');
+  await waitRange('Visits 1–25 of 28');
+  assert.equal(await traffic.count(), 0);
+  assert.equal(metricsReads, allowedReads);
+  metricsAllowed = true;
+  console.log('PASS denied metrics are not read or shown; journal remains accessible');
 
   for (const denied of ['visitor', 'read-only'] as const) {
     access = 'editor';

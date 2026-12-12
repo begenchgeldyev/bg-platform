@@ -1,0 +1,68 @@
+import { type MetricsRepository, sessionEmail } from '@bg/core';
+
+const MAX_PATH_LENGTH = 1024;
+const MAX_USER_AGENT_LENGTH = 1024;
+const MAX_CONCURRENT = 4;
+const MAX_PENDING = 32;
+const BOT = /\b(?:[\w-]*bot|crawler|spider|slurp|headlesschrome|curl|wget)\b/i;
+
+export type PublicPageView = { path: string; userAgent: string };
+
+export function eligiblePageView(req: Request, response: Response, path: string): PublicPageView | null {
+  if (req.method !== 'GET' || path.length > MAX_PATH_LENGTH) return null;
+  if (response.status !== 304) {
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    if (response.status !== 200 || mediaType !== 'text/html') return null;
+  }
+  const userAgent = (req.headers.get('user-agent') ?? '').slice(0, MAX_USER_AGENT_LENGTH);
+  if (BOT.test(userAgent) || sessionEmail(req) !== null) return null;
+  return { path, userAgent };
+}
+
+export function isResumePdfView(req: Request, response: Response, path: string): boolean {
+  if (req.method !== 'GET' || req.headers.get('sec-purpose')?.includes('prefetch')) return false;
+  if (response.headers.get('content-type') !== 'application/pdf') return false;
+  const filename = decodeURIComponent(path);
+  if (filename !== '/public/Begench-Geldyev-Resume.pdf' && filename !== '/public/Begench Geldyev(CV).pdf') return false;
+  return (
+    response.status === 200 ||
+    response.status === 304 ||
+    (response.status === 206 && response.headers.get('content-range')?.startsWith('bytes 0-') === true)
+  );
+}
+
+export function createTrafficWriter<T extends string | object>(write: (input: T) => Promise<void>, failureMessage: string) {
+  const queue: T[] = [];
+  let active = 0;
+
+  async function run(input: T) {
+    try {
+      await write(input);
+    } catch {
+      console.warn(failureMessage);
+    } finally {
+      active--;
+      drain();
+    }
+  }
+
+  function drain() {
+    while (active < MAX_CONCURRENT && queue.length > 0) {
+      const input = queue.shift();
+      if (input === undefined) return;
+      active++;
+      setImmediate(() => void run(input));
+    }
+  }
+
+  return (prepare: () => T) => {
+    if (active + queue.length >= MAX_PENDING) return;
+    queue.push(prepare());
+    drain();
+  };
+}
+
+export function createAnonymousTraffic(repository: Pick<MetricsRepository, 'record'>) {
+  const write = createTrafficWriter((path: string) => repository.record(path), 'Traffic: record failed');
+  return { record: (path: string): void => write(() => path) };
+}

@@ -22,7 +22,7 @@ directory on the VPS is root-only. Never put real credentials in Git or logs.
 - `ADMIN_SECRET`: a separate strong random admin password/session signing key.
 - `PORT=8613`
 - `OPENAI_API_KEY=`: optional; the site works without AI access.
-- `VISITS_ENABLED=0`: new visit collection is off by default. See the notice
+- `VISITS_ENABLED=0`: detailed visit collection is off by default. See the notice
   requirement below before setting it to `1`.
 - `VISITS_GEOIP_ENABLED=0`: optional external GeoIP, off by default. See the
   activation checks below before setting it to `1`.
@@ -40,9 +40,10 @@ for 30 days and non-identifying daily totals for 12 calendar months. Review
 backup retention separately. Production Compose does not enable collection.
 
 If the setting is unset or anything other than `1`, the site does not read visitor
-IP addresses for analytics, write new visits, or run GeoIP lookups. Admin Visits
-can still read retained records, and hourly rollup and pruning continue. To pause
-collection, remove `VISITS_ENABLED` or set it to `0` and recreate the site container.
+IP addresses for analytics, write new detailed visits, or run GeoIP lookups.
+Anonymous page and Resume PDF counts, Admin reads, and hourly retention continue.
+To pause detailed collection, unset `VISITS_ENABLED` or set it to `0` and recreate
+the site container.
 
 ## Optional GeoIP and privacy
 

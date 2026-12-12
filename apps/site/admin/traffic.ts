@@ -48,8 +48,8 @@ export function renderTraffic(dates: string[], rows: DailyMetric[]) {
     days: daily
       .reverse()
       .map(
-        ({ label, views, pdf }) =>
-          `<tr class="border-t border-outline-variant/30"><th scope="row" class="py-2 text-left font-normal">${label}</th><td>${count(views)}</td><td>${count(pdf)}</td></tr>`,
+        ({ label, views, pdf }, index) =>
+          `<tr class="border-t border-outline-variant/30"><th scope="row" class="py-2 text-left font-normal">${index === 0 ? `Today (${label})` : label}</th><td>${count(views)}</td><td>${count(pdf)}</td></tr>`,
       )
       .join(''),
     ranking:

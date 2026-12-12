@@ -29,10 +29,23 @@ const row: VisitsJournalPage['rows'][number] = {
   country: null,
 };
 
-function fixture(access: ProjectAccess = 'editor', fail = false, trustCaddy?: boolean) {
+function fixture(access: ProjectAccess = 'editor', fail = false, trustCaddy?: boolean, canReadMetrics = true, visitsEnabled = true) {
   const calls: unknown[] = [];
+  const metricRanges: [string, string][] = [];
   const controller = new AdminVisitsController({
     trustCaddy,
+    visitsEnabled,
+    canReadMetrics: async () => {
+      calls.push('metrics access');
+      return canReadMetrics;
+    },
+    metricsRepository: {
+      async list(from, to) {
+        metricRanges.push([from, to]);
+        if (fail) throw new Error('private database error');
+        return [{ day: from, path: '/resume.pdf', hits: 17, projectName: null }];
+      },
+    },
     projectAccess: async () => {
       calls.push('access');
       return access;
@@ -50,7 +63,7 @@ function fixture(access: ProjectAccess = 'editor', fail = false, trustCaddy?: bo
       },
     },
   });
-  return { controller, calls };
+  return { controller, calls, metricRanges };
 }
 
 function post(raw = '{}', headers: Record<string, string> = {}) {
@@ -88,7 +101,8 @@ describe('Admin Visits', () => {
     const { controller, calls } = fixture();
     const html = await privateBody(await controller.page(new Request(url, { headers: { cookie: 'lang=ru' } })), 200);
     expect(html).toContain('lang="en"');
-    expect(html).toContain('Daily counts');
+    expect(html).toContain('Daily totals');
+    expect(html).not.toContain('Daily counts');
     expect(html).not.toContain('@view-transition');
     expect(calls[0]).toBe('access');
     for (const body of [html, await privateBody(await controller.journal(post()), 200)]) {
@@ -97,6 +111,32 @@ describe('Admin Visits', () => {
       expect(body).not.toContain('<img src=x>');
       expect(body).not.toContain('href="https://example.test');
     }
+  });
+
+  test('reads the selected UTC traffic period, including historic PDF counts when capture is paused', async () => {
+    const { controller, metricRanges } = fixture('editor', false, undefined, true, false);
+    for (const days of [7, 30]) {
+      const request = new Request(days === 30 ? `${url}?days=30` : url);
+      const html = await privateBody(await controller.page(request), 200);
+      const [from, to] = metricRanges.at(-1) ?? ['', ''];
+      expect(Date.parse(to) - Date.parse(from)).toBe((days - 1) * 86400000);
+      expect(html).toContain('Resume PDF requests');
+      expect(html).toContain('>17</dd>');
+      expect(html).toContain('Detailed visit capture is paused.');
+      expect(html).toContain(row.ip);
+    }
+  });
+
+  test('an editor denied metrics still sees the detailed visits and journal without querying metrics', async () => {
+    const { controller, calls, metricRanges } = fixture('editor', false, undefined, false);
+    const html = await privateBody(await controller.page(new Request(`${url}?days=30`)), 200);
+    expect(calls.slice(0, 2)).toEqual(['access', 'metrics access']);
+    expect(metricRanges).toEqual([]);
+    expect(html).not.toContain('Reporting period');
+    expect(html).toContain('Detailed visits');
+    expect(html).toContain(row.ip);
+    expect(await privateBody(await controller.journal(post()), 200)).toContain(row.ip);
+    expect(calls.filter((call) => call === 'metrics access')).toHaveLength(1);
   });
 
   test('validated exact filters are passed through without querying the overview', async () => {
@@ -167,9 +207,10 @@ describe('Admin Visits', () => {
     const { controller } = fixture('editor', true);
     const html = await privateBody(await controller.page(new Request(url)), 200);
     expect(html).toContain('Couldn’t load the traffic summary.');
+    expect(html).toContain('Couldn’t load the detailed visit summary.');
     expect(html).toContain('Couldn’t load visits.');
     expect(html).not.toContain('private database error');
-    expect(html).not.toContain('No visits recorded yet.');
+    expect(html).not.toContain('No detailed visits in this period.');
     await privateBody(await controller.journal(post()), 503);
   });
 });

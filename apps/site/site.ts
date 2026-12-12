@@ -13,7 +13,6 @@ type LayoutConfig = {
   selectionTextClass?: string;
   headerTerminal?: 'decorative' | 'panel';
   pageTransitions?: boolean;
-  trackViews?: boolean;
   htmx?: boolean;
 };
 
@@ -37,7 +36,6 @@ const DYNAMIC_PAGE_CONFIGS: Record<DynamicPage['page'], Omit<LayoutConfig, 'titl
     brandIsLink: true,
     headerTerminal: 'decorative',
     pageTransitions: false,
-    trackViews: false,
   },
 };
 
@@ -297,7 +295,6 @@ async function renderLayout(config: LayoutConfig, content: string, lang: Lang) {
     lang,
     pageTransitions: config.pageTransitions === false ? '' : await renderComponentTemplate('page-transitions.html'),
     selectionTextClass,
-    pageView: config.trackViews === false ? '' : await renderComponentTemplate('page-view.html'),
     sharedHead: await renderSharedHead(config),
     terminalPanel: config.headerTerminal === 'panel' ? await renderTerminalPanel(lang) : '',
     title: config.title[lang]

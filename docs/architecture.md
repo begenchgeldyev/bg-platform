@@ -16,9 +16,9 @@ Client → Caddy (SSL termination) → Bun server (port 8613)
 
 The single Bun server (`apps/site/server.ts`) handles everything:
 
-1. **API routes** — defined in `Bun.serve({ routes })` with the `/api` prefix applied by `withPrefix()`: `/api/version`, `/api/title`, `/api/projects` (GET, POST), `/api/contributions` (GET), `/api/views` (POST), `/api/ask`, `/api/lang`, `/api/auth/login`, `/api/auth/logout`. `/api/projects/:id` PATCH is matched in the `fetch` fallback.
+1. **API routes** — defined in `Bun.serve({ routes })` with the `/api` prefix applied by `withPrefix()`: `/api/version`, `/api/title`, `/api/projects` (GET, POST), `/api/contributions` (GET), `/api/ask`, `/api/lang`, `/api/auth/login`, `/api/auth/logout`. `/api/projects/:id` PATCH is matched in the `fetch` fallback. The former `/api/views` endpoint no longer records views.
 2. **Static assets** (`/public/*`) — served from `apps/site/public/` via `servePublicAsset()`. `/assets/ask-chat.js` is the in-memory client bundle built at startup.
-3. **Admin** — `/admin`, `/admin/metrics` and `/admin/visits` are exact routes in `Bun.serve({ routes })`, separate from public page rendering and visit collection.
+3. **Admin** — `/admin` and `/admin/visits` are exact routes in `Bun.serve({ routes })`, separate from public page rendering and visit collection. The former `/admin/metrics` URL redirects to Visits.
 4. **Public HTML pages** — the `apps/site/site-fetch.ts` fallback dispatches Project detail pages to `ProjectController` and static page routes to `renderPage()` in `apps/site/site.ts`. It observes the resulting page responses for visit collection.
 
 Cross-site and non-JSON guards are shared in `apps/site/http/requests.ts`; per-IP rate limiting is in `apps/site/http/rate-limit.ts`.
@@ -34,9 +34,11 @@ Admin is English-only, `no-store` and `noindex`, with no page transitions. Both 
 
 ## Visitor analytics
 
-New collection is off by default in every mode; only `VISITS_ENABLED=1` enables it after migration. There is no historical backfill. When collection is off, the recorder is absent, public page requests do not extract visitor IPs for analytics, and Admin reads and maintenance continue. When collection is on, `apps/site/site-fetch.ts` observes completed public page responses, and `apps/site/visits/visit-recorder.ts` accepts only `GET` with `200 text/html` or a page `304` revalidation: a `304` can display a cached page even though it has no body. HEAD, redirects, errors (including hidden Project 404s), assets, APIs, Admin, requests with a valid owner session and obvious bots identified by User-Agent do not count. No analytics cookie or browser beacon is added. A speculative page load can count without a person seeing it; a cached load that never reaches the server cannot. Writes run outside the response path, and a full queue or a write failure can lose a visit without failing the page response.
+The public SSR dispatcher observes each eligible response once: `GET` with `200 text/html` or a page `304` revalidation. HEAD, redirects, errors (including hidden Project 404s), assets, APIs, Admin, requests with a valid owner session and obvious bots identified by User-Agent do not count as page views. A speculative load can count without anyone seeing it; a cached load that never reaches the server cannot. No analytics cookie or browser beacon is used. Writes run outside the response path; a full queue or a write failure can lose a count without failing the response.
 
-Views count recorded visits, including visits without an IP. Estimated visitors count distinct `(IP address, User-Agent)` pairs with a known IP across today, the last seven UTC dates or the last 30 UTC dates, including today. The daily series deduplicates within each UTC date, so daily estimates are not summed to produce the longer-window estimates. Online now uses distinct pairs seen in the last five minutes at the time of the overview read, not a live connection. Browser and device classifications are also estimates.
+`daily_metrics` is the source of the 7- and 30-day traffic report: UTC date, path and anonymous count. Existing rows are preserved; before this change, page views were recorded when a JavaScript-enabled document became visible. Views across the change therefore reflect two measurement methods. The Resume PDF counter still observes the server response separately, including the legacy file alias, and excludes HEAD, speculative prefetch and subsequent byte ranges. PDF requests can include opening the Resume in a PDF reader. Counts are kept for 12 UTC calendar months.
+
+Detailed collection is off by default in every mode; only `VISITS_ENABLED=1` enables it after migration. When off, public page requests do not extract visitor IPs for analytics; anonymous counts, Admin reads and maintenance continue. When on, an eligible response can also produce a detailed visit. Estimated visitors count distinct `(IP address, User-Agent)` pairs with known IPs in detailed visits only, across today, the last seven UTC dates or the last 30 UTC dates. Online now uses pairs seen in the preceding five minutes, not a live connection. There is no historical identity backfill, and detailed visits are not added into the anonymous view totals.
 
 The raw journal stores the PostgreSQL ingestion time (shown in UTC), IP when available, visited path, sanitized HTTP(S) referrer, bounded User-Agent, language, browser and device, plus country and city if lookup succeeds. Visited paths and referrers omit queries and fragments. Raw reads are limited to a rolling 30 days even if cleanup has not run. `VisitsRepository` keeps UTC daily totals for 12 calendar months: view and estimated visitor counts, plus counts by path, referrer origin, language and device. An IP-literal referrer origin is grouped as `IP address`; daily totals do not store raw IPs or User-Agents. The 30-day overview uses retained raw visits; older totals are not shown in Admin.
 
@@ -45,14 +47,6 @@ Maintenance starts at Bun server boot and runs hourly. It processes up to seven 
 GeoIP is off by default and requires `VISITS_GEOIP_ENABLED=1` in addition to `VISITS_ENABLED=1`. When enabled, the server can send only the normalized routable IP in an HTTPS request to FreeIPAPI after saving the visit, without forwarding visitor headers, the visited path or the referrer. Lookup failure leaves geography empty and does not affect the page.
 
 Before enabling production collection, [publish the required public notice](../infra/DEPLOYMENT.md#visit-collection-and-privacy). Before enabling [production GeoIP](../infra/DEPLOYMENT.md#optional-geoip-and-privacy), confirm the provider's terms permit the intended use and retention of results, verify the provider's handling of submitted IPs, and ensure the notice covers the disclosure and possible provider logging. Pantheon access is deferred to future work.
-
-## Site metrics
-
-`/admin/metrics` requires a signed Owner session and the `read` action on `metrics`. It uses the Admin layout and cache policy. The report covers 7 or 30 UTC days including today. Collection begins with deployment.
-
-Public documents post the path to `/api/views` once they become visible. Restoring a visible page from the back-forward cache counts again. Prerendering alone records no view. The endpoint accepts JSON, limits requests per IP in memory, and counts only known paths and existing public Projects. Resume PDF requests are counted separately on the server, including the legacy file alias. They can include views in a PDF reader. HEAD, speculative prefetch and subsequent byte ranges are excluded.
-
-The `daily_metrics` table stores a UTC date, path and count. It contains no visitor identifiers, query strings or referrers. Counts represent activity and can include repeat visits and automated requests.
 
 ## SSR
 

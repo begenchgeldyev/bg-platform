@@ -1,13 +1,9 @@
-import { sessionEmail, type VisitGeography, type VisitInput, type VisitsRepository } from '@bg/core';
+import type { VisitGeography, VisitInput, VisitsRepository } from '@bg/core';
 import { resolveLang } from '../i18n';
+import { createTrafficWriter, eligiblePageView, type PublicPageView } from './anonymous-traffic';
 import { normalizeIp, normalizeRoutableIp } from './routable-ip';
 
-const MAX_PATH_LENGTH = 1024;
 const MAX_REFERRER_LENGTH = 2048;
-const MAX_USER_AGENT_LENGTH = 1024;
-const MAX_CONCURRENT = 4;
-const MAX_PENDING = 32;
-const BOT = /\b(?:[\w-]*bot|crawler|spider|slurp|headlesschrome|curl|wget)\b/i;
 const BROWSERS = [
   [/\b(?:Edg|EdgA|EdgiOS|Edge)\//i, 'Edge'],
   [/\b(?:OPR|Opera)\//i, 'Opera'],
@@ -31,16 +27,7 @@ function deviceFor(userAgent: string): string {
   return /\b(?:Windows|Macintosh|Linux|CrOS)\b/i.test(userAgent) ? 'Desktop' : 'Unknown';
 }
 
-function snapshotVisit(req: Request, response: Response, peerIp: string | null): VisitInput | null {
-  if (req.method !== 'GET') return null;
-  const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (response.status !== 304 && (response.status !== 200 || mediaType !== 'text/html')) return null;
-
-  const path = new URL(req.url).pathname;
-  if (path.length > MAX_PATH_LENGTH) return null;
-  const userAgent = (req.headers.get('user-agent') ?? '').slice(0, MAX_USER_AGENT_LENGTH);
-  if (BOT.test(userAgent) || sessionEmail(req) !== null) return null;
-
+function snapshotVisit(req: Request, { path, userAgent }: PublicPageView, peerIp: string | null): VisitInput {
   return {
     ip: peerIp === null ? null : normalizeIp(peerIp),
     path,
@@ -53,8 +40,10 @@ function snapshotVisit(req: Request, response: Response, peerIp: string | null):
 }
 
 export class VisitRecorder {
-  private readonly queue: VisitInput[] = [];
-  private active = 0;
+  private readonly write = createTrafficWriter(async (visit: VisitInput) => {
+    const id = await this.repository.record(visit);
+    await this.enrich(id, visit.ip);
+  }, 'Visits: record failed');
 
   constructor(
     private readonly repository: Pick<VisitsRepository, 'record' | 'setGeography'>,
@@ -62,32 +51,12 @@ export class VisitRecorder {
   ) {}
 
   observe(req: Request, response: Response, peerIp: string | null): void {
-    if (this.active + this.queue.length >= MAX_PENDING) return;
-    const visit = snapshotVisit(req, response, peerIp);
-    if (!visit) return;
-    this.queue.push(visit);
-    this.drain();
+    const page = eligiblePageView(req, response, new URL(req.url).pathname);
+    if (page) this.recordPage(req, page, peerIp);
   }
 
-  private drain(): void {
-    while (this.active < MAX_CONCURRENT) {
-      const visit = this.queue.shift();
-      if (!visit) return;
-      this.active++;
-      setImmediate(() => void this.write(visit));
-    }
-  }
-
-  private async write(visit: VisitInput): Promise<void> {
-    try {
-      const id = await this.repository.record(visit);
-      await this.enrich(id, visit.ip);
-    } catch {
-      console.warn('Visits: record failed');
-    } finally {
-      this.active--;
-      this.drain();
-    }
+  recordPage(req: Request, page: PublicPageView, peerIp: string | null): void {
+    this.write(() => snapshotVisit(req, page, peerIp));
   }
 
   private async enrich(id: number, ip: string | null): Promise<void> {

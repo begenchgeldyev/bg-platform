@@ -1,7 +1,8 @@
 import { isIP } from 'node:net';
 import { and, count, eq, gte, lt, lte, sql } from 'drizzle-orm';
-import type { PgTransactionConfig } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
+import { withAnalyticsTransaction } from '../db/analytics-transaction';
+import { pruneExpiredDailyMetrics } from '../db/metrics';
 import { visitDailyTotals, visits } from '../db/schema';
 
 export type VisitInput = {
@@ -100,20 +101,11 @@ const breakdownsByBucket = sql`
   GROUP BY bucket
 `;
 
-type VisitsTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
-
 export class VisitsRepository {
   constructor(private readonly db: Db) {}
 
-  private withQueryDeadlines<T>(run: (tx: VisitsTransaction) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT set_config('lock_timeout', '2s', true), set_config('statement_timeout', '10s', true)`);
-      return run(tx);
-    }, config);
-  }
-
   async record({ ip, path, referrer, userAgent, language, browser, device }: VisitInput): Promise<number> {
-    const [visit] = await this.withQueryDeadlines((tx) =>
+    const [visit] = await withAnalyticsTransaction(this.db, (tx) =>
       tx
         .insert(visits)
         .values({ ip, path, referrer, source: sourceLabel(referrer), userAgent, language, browser, device })
@@ -124,7 +116,7 @@ export class VisitsRepository {
   }
 
   async setGeography(id: number, { country, city }: VisitGeography): Promise<void> {
-    await this.withQueryDeadlines((tx) => tx.update(visits).set({ country, city }).where(eq(visits.id, id)));
+    await withAnalyticsTransaction(this.db, (tx) => tx.update(visits).set({ country, city }).where(eq(visits.id, id)));
   }
 
   async getOverview(now: Date): Promise<VisitsOverview> {
@@ -154,7 +146,8 @@ export class VisitsRepository {
           AND ${lt(visits.visitedAt, firstBoardDate)})) AS "priorEvidence"
       FROM scoped_visits
     `;
-    const [overview] = await this.withQueryDeadlines(
+    const [overview] = await withAnalyticsTransaction(
+      this.db,
       (tx) =>
         tx.execute<{
           today: TrafficCounts;
@@ -186,7 +179,8 @@ export class VisitsRepository {
       filter.path === undefined ? undefined : eq(visits.path, filter.path),
     );
 
-    return this.withQueryDeadlines(
+    return withAnalyticsTransaction(
+      this.db,
       async (tx) => {
         const [summary] = await tx.select({ total: count() }).from(visits).where(where);
         const total = summary?.total ?? 0;
@@ -219,6 +213,16 @@ export class VisitsRepository {
   }
 
   async rollupAndPrune(now: Date): Promise<void> {
+    const results = await Promise.allSettled([
+      this.pruneVisitBatches(now),
+      withAnalyticsTransaction(this.db, (tx) => pruneExpiredDailyMetrics(tx, oldestDailyDate(now))),
+    ]);
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+    }
+  }
+
+  private async pruneVisitBatches(now: Date): Promise<void> {
     const rawCutoff = daysFrom(now, -RAW_RETENTION_DAYS);
     for (let batch = 0; batch < MAX_ROLLUP_BATCHES; batch++) {
       if (!(await this.pruneOldestDate(rawCutoff, now))) break;
@@ -226,7 +230,8 @@ export class VisitsRepository {
   }
 
   private pruneOldestDate(rawCutoff: Date, now: Date): Promise<boolean> {
-    return this.withQueryDeadlines(
+    return withAnalyticsTransaction(
+      this.db,
       async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('bg.core.visits.rollup', 0))`);
         const [oldest] = await tx

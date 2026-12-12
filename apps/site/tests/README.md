@@ -79,17 +79,19 @@ the real running animation, not substituted text or slowed production timers.
 
 # Visitor analytics checks
 
-Run the focused Bun tests from the repository root. They probe completed public
-responses (including `304`), disabled collection without IP extraction, proxy
-trust, nonblocking writes, maintenance scheduling, GeoIP with stubbed fetch,
-and the Admin access and journal contract without calling the GeoIP provider:
+Run the focused Bun tests from the repository root. They probe anonymous page
+and Resume PDF counting, completed public responses (including `304`), paused
+detailed collection without IP extraction, proxy trust, nonblocking writes,
+maintenance scheduling, and the Admin access and journal contract. GeoIP uses
+stubbed fetch; the tests do not contact the provider:
 
 ```sh
 bun test apps/site/site-fetch.test.ts apps/site/app-container.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
 ```
 
-New capture is off by default, including in local preview. To exercise recording
-manually, run a separate local site against a migrated disposable database with
+Detailed capture is off by default, including in local preview. Anonymous counts
+continue with detailed capture off. To exercise the journal with recorded visits,
+run a separate local site against a migrated disposable database with
 `VISITS_ENABLED=1`, `VISITS_GEOIP_ENABLED=0`, and `VISITS_TRUST_CADDY` unset for
 direct access. Use synthetic requests; do not enable recording against the shared
 preview database.
@@ -125,8 +127,8 @@ For example, with Docker and the PostgreSQL 17 image:
 
 The migration probe checks that the committed migrations apply and can rerun.
 The repository tests check UTC windows in a non-UTC database session, journal
-filters and ordering, deduplication, and transactional rollup and expiry. All
-visit rows in this check are synthetic.
+filters and ordering, deduplication, transactional rollup and retry, and expiry
+of anonymous page and PDF counts. All rows in these checks are synthetic.
 
 Run the Admin Visits browser fixture on its own without preview or PostgreSQL:
 
@@ -137,7 +139,7 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium 
 
 It binds to `127.0.0.1` on an ephemeral port, uses synthetic repositories and an
 injected access decision, and blocks off-origin requests and unexpected POSTs.
-It checks Projects/Visits navigation, daily counts, details, keyboard paging,
+It checks Projects/Visits navigation, anonymous totals, details, keyboard paging,
 exact filters, retry, narrow viewport wrapping, empty state and access loss.
 The fixture does not test production routing, authentication, PostgreSQL, or any
 live provider request; it makes no Admin mutations.
