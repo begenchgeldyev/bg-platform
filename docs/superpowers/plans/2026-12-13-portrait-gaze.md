@@ -4,7 +4,7 @@
 
 **Goal:** Make the home page portrait look toward the mouse while keeping the face still.
 
-**Architecture:** Keep the existing two-frame PNG in the markup. After decoding a second sprite, a deferred home page script selects rows with `object-position`. The existing CSS blink always shows the bottom row for 150 ms.
+**Architecture:** Keep the existing two-frame PNG as the CSS background. After decoding a second sprite, a deferred home page script selects rows with `background-position`. The existing CSS blink always shows the bottom row for 150 ms.
 
 **Tech Stack:** Bun, vanilla JavaScript, Pillow, Playwright and Chromium.
 
@@ -38,7 +38,7 @@
 
 **Files:** Create `apps/site/public/hero-gaze.js`, load it with `defer` in `apps/site/pages/index.html` and `apps/site/pages/index.ru.html`, and extend `apps/site/tests/ui-refinements.browser.ts`.
 
-**Interface:** Use Task 1's row order and `.hero-portrait img`. The CSS `portrait-blink` animation overrides the selected row while active.
+**Interface:** Use Task 1's row order and `.hero-portrait`. The CSS `portrait-blink` animation overrides the selected row while active.
 
 - [ ] Extend the English and Russian portrait checks: sample left, right, diagonal, centered and exit positions, checking the displayed row and fixed bounds. Move during a blink and check the new gaze after reopening.
 - [ ] Exercise scroll, resize, back navigation, touch, live reduced motion and blocked sprite loading. Check that the portrait tracks after returning and falls back to forward when appropriate.

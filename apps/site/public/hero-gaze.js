@@ -1,5 +1,5 @@
 (() => {
-  const portrait = document.querySelector('.hero-portrait img');
+  const portrait = document.querySelector('.hero-portrait');
   if (!portrait) return;
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -21,7 +21,7 @@
     const next = centered ? 0 : 1 + ((Math.round(angle / (Math.PI / 4)) + 8) % 8);
     if (next === row) return;
     row = next;
-    portrait.style.objectPosition = `50% ${(row * 100) / 9}%`;
+    portrait.style.backgroundPosition = `50% ${(row * 100) / 9}%`;
   }
 
   function limit(distance) {
@@ -37,7 +37,7 @@
     frame = 0;
     pointer = null;
     row = 0;
-    portrait.style.removeProperty('object-position');
+    portrait.style.removeProperty('background-position');
   }
 
   function track(event) {
@@ -50,7 +50,8 @@
   sprite.src = '/public/hero-gaze.png?v=2';
   sprite.decode().then(
     () => {
-      portrait.src = sprite.src;
+      portrait.style.backgroundImage = `url("${sprite.src}")`;
+      portrait.style.backgroundSize = '100% 1000%';
       window.addEventListener('pointermove', track);
       window.addEventListener('scroll', schedule);
       window.addEventListener('resize', schedule);

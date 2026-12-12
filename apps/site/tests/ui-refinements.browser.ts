@@ -141,13 +141,13 @@ try {
         for (const action of await actions.all()) {
           assert.ok(await action.evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth), 'label and icon fit inside the action');
         }
-        const portrait = page.locator('.hero-portrait img');
-        assert.ok(await portrait.evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
+        const portrait = page.locator('.hero-portrait');
+        await portrait.waitFor({ state: 'visible' });
         const gazeRow = () =>
-          portrait.evaluate(async (img: HTMLImageElement) => {
+          portrait.evaluate(async (el: Element) => {
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const percent = parseFloat(getComputedStyle(img).objectPosition.split(' ')[1]);
-            return Math.round((percent / 100) * (img.naturalHeight / img.naturalWidth - 1));
+            const percent = parseFloat(getComputedStyle(el).backgroundPositionY);
+            return Math.round((percent / 100) * 9);
           });
         if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
           await page.evaluate(() => document.fonts.ready);
@@ -169,21 +169,30 @@ try {
           await page.mouse.move(-1, -1);
           assert.equal(await gazeRow(), 0, 'center on pointer exit');
 
+          // A fractional size exposes rounding between frames even when the box stays still.
+          const style = await page.addStyleTag({ content: '.hero-portrait { zoom: 1.1; animation-play-state: paused !important }' });
+          const clip = await portrait.boundingBox();
+          const hair = { ...clip, height: Math.floor(clip.height / 2) };
+          const beforeBlink = await page.screenshot({ clip });
+          const beforeHair = await page.screenshot({ clip: hair });
           const animation = () => portrait.evaluate((el: Element) => getComputedStyle(el).animationName);
-          await portrait.evaluate((img: Element) =>
-            img.addEventListener('animationstart', () => img.getAnimations()[0].pause(), { once: true }),
-          );
-          await page.mouse.move(x, y);
+          await portrait.hover();
           assert.equal(await animation(), 'portrait-blink');
-          await page.mouse.move(x + 24, y);
+          assert.ok(beforeHair.equals(await page.screenshot({ clip: hair })), 'the portrait stays still above the eyes');
+          assert.ok(!beforeBlink.equals(await page.screenshot({ clip })), 'the eyes blink');
+          const eyeX = clip.x + clip.width / 2;
+          const eyeY = clip.y + (clip.height * 39) / 64;
+          await page.mouse.move(eyeX + 24, eyeY);
           assert.equal(await gazeRow(), 9, 'closed eyelids take priority');
-          await portrait.evaluate((img: Element) => img.getAnimations()[0].finish());
+          await portrait.evaluate((el: Element) => el.getAnimations()[0].finish());
           assert.equal(await gazeRow(), 1, 'reopen toward the latest mouse position');
-          await page.mouse.move(x, y);
+          assert.ok(beforeHair.equals(await page.screenshot({ clip: hair })), 'the portrait stays still while looking right');
+          await page.mouse.move(eyeX, eyeY);
           assert.equal(await gazeRow(), 0, 'center over eyes');
-          await page.mouse.move(x - 24, y);
+          await page.mouse.move(eyeX - 24, eyeY);
           await page.emulateMedia({ reducedMotion: 'reduce' });
           assert.equal(await animation(), 'none');
+          await style.evaluate((el: Element) => el.remove());
           await actions.first().hover();
           assert.equal(await gazeRow(), 0, 'stay centered with reduced motion');
           assert.equal(await actions.first().evaluate((el: Element) => getComputedStyle(el).transform), 'none');
@@ -207,7 +216,7 @@ try {
           await page.reload();
           await page.mouse.move(x - 120, y);
           assert.equal(await gazeRow(), 0);
-          assert.equal(await portrait.evaluate((img: HTMLImageElement) => img.naturalHeight), 128, 'original portrait on load failure');
+          assert.match(await portrait.evaluate((el: Element) => getComputedStyle(el).backgroundImage), /hero-portrait\.png/);
         } else {
           await page.touchscreen.tap(10, 300);
           assert.equal(await gazeRow(), 0, 'ignore touch input');
