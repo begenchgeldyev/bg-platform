@@ -1,4 +1,15 @@
-<section data-project-links class="border border-outline-variant/30 bg-surface-container-lowest/60 p-6 space-y-4">
-  <h2 class="font-mono text-xs uppercase tracking-[0.2em] text-primary-container">[{{ linksHeading }}]</h2>
-  <div class="space-y-3">{{ linksHtml }}</div>
+<section data-project-links class="project-links rounded-lg border border-outline-variant/60 font-mono">
+  <h2 class="flex items-center gap-2 text-xs lg:text-sm uppercase tracking-[0.2em] border-b border-outline-variant/60">
+    <span aria-hidden="true" class="font-bold text-primary-container tracking-normal">&gt;_</span>
+    [{{ linksHeading }}]
+  </h2>
+  <div class="project-tree">
+    <div class="project-folder flex items-center gap-2 text-primary-container font-bold">
+      <svg aria-hidden="true" class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+        <path d="M2 19V5h8l2 3h10v11zM2 10h20" />
+      </svg>
+      <span>~/{{ projectFolder }}/</span>
+    </div>
+    {{ linksHtml }}
+  </div>
 </section>

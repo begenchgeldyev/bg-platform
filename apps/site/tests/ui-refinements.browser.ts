@@ -194,8 +194,20 @@ try {
           const links = page.locator('[data-project-links] a');
           assert.equal(await links.count(), id === 1 ? 2 : id === 2 ? 0 : 1);
           assert.equal(await page.locator('main aside').count(), id === 2 ? 0 : 1);
+          assert.equal(await page.locator('[data-project-field="description"]').count(), 0);
+          const brief = page.locator('[data-project-field="content"]');
+          assert.ok((await brief.evaluate((node: HTMLElement) => parseFloat(getComputedStyle(node).fontSize))) >= 16);
+          if (id !== 2) {
+            assert.equal((await page.locator('.project-folder').innerText()).trim(), '~/pantheon ёж/');
+            const tree = await page.locator('[data-project-links]').boundingBox();
+            const body = await brief.boundingBox();
+            assert.ok(tree && body);
+            assert.ok(width <= 600 ? tree.y + tree.height <= body.y : body.x + body.width <= tree.x);
+          }
           assert.equal(await page.getByText('[METADATA]', { exact: true }).count(), 0);
           for (const link of await links.all()) {
+            const box = await link.boundingBox();
+            assert.ok(box && box.height >= 44);
             assert.equal(await link.getAttribute('target'), '_blank');
             assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
           }

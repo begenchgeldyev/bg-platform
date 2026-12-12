@@ -152,6 +152,130 @@ summary:focus-visible,
   display: inline-block;
   vertical-align: -0.15em;
 }
+@media (min-width: 601px) {
+  .project-with-sidebar {
+    grid-template-columns: minmax(0, 1fr) max(222px, 30%);
+  }
+}
+@media (max-width: 600px) {
+  .project-with-sidebar > aside {
+    order: -1;
+  }
+}
+.project-links {
+  --tree-inset: clamp(14px, 1.6vw, 22px);
+  background: #0d100e;
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.project-links h2 {
+  background: #151916;
+  color: #c0cec3;
+  padding: 0.8em var(--tree-inset);
+}
+.project-tree {
+  padding: var(--tree-inset);
+}
+.project-folder {
+  font-size: 0.92em;
+  margin-bottom: 0.5em;
+}
+.project-branch {
+  --branch: #65816b;
+  --delay: 0s;
+  padding-left: 2em;
+}
+.project-branch + .project-branch {
+  --delay: 0.22s;
+}
+.project-branch::before,
+.project-branch::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  background: var(--branch);
+}
+.project-branch::before {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform-origin: top;
+}
+.project-branch:last-child::before {
+  bottom: 50%;
+}
+.project-branch::after {
+  top: 50%;
+  height: 1px;
+  width: 1em;
+  transform-origin: left;
+}
+.project-leaf {
+  min-height: clamp(46px, 4vw, 58px);
+}
+.project-leaf::before {
+  content: "";
+  position: absolute;
+  left: calc(10px + 1em - 3px);
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  z-index: 1;
+}
+.project-branch:not(:last-child) .project-leaf {
+  border-bottom: 1px solid #28322b;
+}
+.project-branch:is(:hover, :focus-visible) {
+  --branch: var(--accent);
+  outline-color: var(--accent);
+}
+.project-branch:is(:hover, :focus-visible) .project-leaf {
+  background: rgb(var(--accent-rgb) / 0.1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .project-branch::before {
+    animation: project-grow 250ms linear var(--delay) backwards;
+  }
+  .project-branch::after {
+    animation: project-reach 180ms ease-out calc(var(--delay) + 120ms) backwards;
+  }
+  .project-leaf {
+    animation: project-arrive 320ms ease-out calc(var(--delay) + 230ms) backwards;
+    transition: background-color 150ms ease;
+  }
+  .project-leaf > [aria-hidden] {
+    transition: transform 180ms ease;
+  }
+  .project-branch:is(:hover, :focus-visible) .project-leaf > [aria-hidden] {
+    transform: translate(2px, -2px);
+  }
+}
+@keyframes project-grow {
+  from {
+    transform: scaleY(0);
+  }
+  70% {
+    background: var(--accent);
+  }
+}
+@keyframes project-reach {
+  from {
+    transform: scaleX(0);
+  }
+  80% {
+    background: var(--accent);
+  }
+}
+@keyframes project-arrive {
+  from {
+    opacity: 0;
+  }
+  60% {
+    color: var(--accent);
+  }
+}
 .resume-header {
   flex-wrap: wrap;
   align-items: center;

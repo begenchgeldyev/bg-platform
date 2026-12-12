@@ -2,10 +2,9 @@
   href="{{ href }}"
   target="_blank"
   rel="noopener noreferrer"
-  class="flex items-center justify-between gap-3 min-h-11 border border-outline-variant/40 bg-background/60 px-4 py-3 font-mono text-sm text-primary-container hover:border-primary-container hover:bg-primary-container/5 transition-colors motion-reduce:transition-none">
-  <span>
-    {{ label }}
-    <span class="sr-only">— {{ newTabLabel }}</span>
+  class="project-branch block relative font-bold text-on-surface hover:text-primary-container focus-visible:text-primary-container">
+  <span class="project-leaf flex items-center justify-between gap-2 px-2 py-3">
+    <span>{{ label }}<span class="sr-only"> — {{ newTabLabel }}</span></span>
+    <span aria-hidden="true" class="text-primary-container">↗</span>
   </span>
-  <span aria-hidden="true">↗</span>
 </a>

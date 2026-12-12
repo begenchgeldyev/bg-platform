@@ -34,20 +34,6 @@ function renderCoverTags(tags: string[], lang: Lang) {
   return `<ul class="project-technologies" aria-label="${lang === 'ru' ? 'Технологии' : 'Technologies'}">${tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>`;
 }
 
-function renderPlainTags(tags: string[]) {
-  if (tags.length === 0) {
-    return '';
-  }
-
-  const chips = tags
-    .map((tag) => {
-      return `<span class="text-[9px] font-mono font-bold border border-outline-variant/60 bg-surface/40 px-2 py-1 text-on-surface-variant uppercase">${escapeHtml(tag)}</span>`;
-    })
-    .join('');
-
-  return `<div class="flex flex-wrap gap-2 pt-2">${chips}</div>`;
-}
-
 function renderHiddenBadge(isHidden: boolean, lang: Lang, projectId: number) {
   if (!isHidden) {
     return '';
@@ -57,18 +43,16 @@ function renderHiddenBadge(isHidden: boolean, lang: Lang, projectId: number) {
 }
 
 const CARD_COVER_SIZES = '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 384px';
-const DETAIL_COVER_SIZES = '(max-width: 767px) 100vw, 768px';
 
 // Format sources are always wrapped in <picture>: the cover box positions that element.
-function renderArtSources(art: ProjectArt, sizes: string, lazy: boolean) {
-  const attribute = lazy ? 'data-srcset' : 'srcset';
+function renderCardArtSources(art: ProjectArt) {
   const formats = [
     ['avif', art.avif],
     ['webp', art.webp],
   ] as const;
   return formats
     .map(([format, srcset]) =>
-      srcset ? `<source type="image/${format}" sizes="${sizes}" ${attribute}="${escapeHtml(srcset)}">\n        ` : '',
+      srcset ? `<source type="image/${format}" sizes="${CARD_COVER_SIZES}" data-srcset="${escapeHtml(srcset)}">\n        ` : '',
     )
     .join('');
 }
@@ -84,7 +68,7 @@ async function renderProjectCard(project: Project, lang: Lang) {
   // three originals on mobile. The gallery's observer also handles HTMX swaps.
   const pictureHtml = art
     ? `<picture>
-        ${renderArtSources(art, CARD_COVER_SIZES, true)}<img data-project-cover${art.motion ? ` data-project-motion="${escapeHtml(art.motion.card)}"` : ''} data-src="${escapeHtml(art.image)}" width="${art.width}" height="${art.height}" loading="lazy" decoding="async" alt="">
+        ${renderCardArtSources(art)}<img data-project-cover${art.motion ? ` data-project-motion="${escapeHtml(art.motion)}"` : ''} data-src="${escapeHtml(art.image)}" width="${art.width}" height="${art.height}" loading="lazy" decoding="async" alt="">
       </picture>`
     : '';
 
@@ -120,7 +104,6 @@ async function renderProjectEditorScript(project: Project) {
   const state = serializeForScript({
     id: project.id,
     name: project.name,
-    description: project.description ?? '',
     content: project.content ?? '',
     image: project.image ?? '',
     isHidden: project.isHidden,
@@ -135,8 +118,6 @@ async function renderProjectEditorScript(project: Project) {
 
 async function renderProjectPage(req: Request, project: Project, canEdit: boolean) {
   const lang = resolveLang(req);
-  const description = project.description?.trim() || t(lang, 'projectNoDescription');
-  const image = project.image?.trim() ?? null;
   const adminControls = canEdit
     ? `<div class="space-y-3 border border-primary-container/30 bg-primary-container/5 p-4">
         <div class="font-mono text-[11px] uppercase tracking-[0.18em] text-primary-container">[ADMIN]</div>
@@ -175,36 +156,34 @@ async function renderProjectPage(req: Request, project: Project, canEdit: boolea
     ? await renderComponentTemplate('projects/links.html', {
         linksHeading: escapeHtml(t(lang, 'projectLinksHeading')),
         linksHtml: projectLinksHtml,
+        projectFolder: escapeHtml(project.name.toLowerCase()),
       })
     : '';
   const hasSidebar = Boolean(projectLinksHtml || canEdit);
   const projectSidebarHtml = hasSidebar ? await renderComponentTemplate('projects/sidebar.html', { adminControls, linksPanelHtml }) : '';
-  const art = projectArt(image);
+  const art = projectArt(project.image);
+  const detail = canEdit ? undefined : art?.detail;
+  const preview = detail ?? art;
   const previewAlt = `${escapeHtml(project.name)} preview`;
-  // Known artwork has a 4:3 master; arbitrary uploads keep their own natural ratio.
-  const previewSize = art?.avif ? ` width="${art.width}" height="${art.height}"` : '';
-  const imageBlock = art
+  const previewSize = preview && art?.detail ? ` width="${preview.width}" height="${preview.height}"` : '';
+  const imageBlock = preview
     ? `<div class="overflow-hidden border border-outline-variant/30 bg-surface" ${canEdit ? 'data-admin-editable="image"' : ''}>
-        <picture>${canEdit ? '' : `\n        ${renderArtSources(art, DETAIL_COVER_SIZES, false)}`}<img data-project-preview${!canEdit && art.motion ? ` data-project-motion="${escapeHtml(art.motion.page)}"` : ''} class="max-h-[520px] w-full object-cover" src="${escapeHtml(art.image)}"${previewSize} fetchpriority="high" decoding="async" alt="${previewAlt}"></picture>
+        <picture><img data-project-preview${detail ? ` data-project-motion="${escapeHtml(detail.motion)}"` : ''} class="${detail ? 'w-full' : 'max-h-[520px] w-full object-cover'}" src="${escapeHtml(preview.image)}"${previewSize} fetchpriority="high" decoding="async" alt="${previewAlt}"></picture>
       </div>`
     : `<div class="overflow-hidden border border-outline-variant/30 bg-surface" hidden>
         <img data-project-preview class="max-h-[520px] w-full object-cover" src="" alt="${previewAlt}"/>
       </div>`;
   const contentHtml = await renderComponentTemplate('projects/page.html', {
-    projectLinksHtml,
     projectSidebarHtml,
-    projectHasSidebar: hasSidebar ? 'lg:grid-cols-12' : '',
-    projectContentColumns: hasSidebar ? 'lg:col-span-8' : '',
+    projectHasSidebar: hasSidebar ? 'project-with-sidebar' : '',
     briefClasses: BRIEF_CLASSES,
     content: await renderContentHtml(project.content),
-    description: escapeHtml(description),
     editor: canEdit ? `${await renderProjectEditor()}${await renderProjectEditorScript(project)}` : '',
     headerEditableAttrs: canEdit ? 'data-admin-editable="header"' : '',
     contentEditableAttrs: canEdit ? 'data-admin-editable="content"' : '',
     imageBlock,
     imageMotion: await renderComponentTemplate('projects/image-motion.html'),
     projectName: escapeHtml(project.name),
-    tagsHtml: renderPlainTags(project.tags),
   });
 
   return renderDynamicPage(req, {

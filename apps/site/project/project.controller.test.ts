@@ -194,13 +194,13 @@ describe('ProjectController.getPageById', () => {
     { lang: 'en', canEdit: true },
     { lang: 'ru', canEdit: true },
   ])('places a name-only path heading above the back link and grid ($lang, editor=$canEdit)', async ({ lang, canEdit }) => {
-    const subject = controller({ projects: [project({ name: 'MiXeD ПроЕкт ЁЖ — v2.0', description: 'Keep this description.' })], canEdit });
+    const subject = controller({ projects: [project({ name: 'MiXeD ПроЕкт ЁЖ — v2.0' })], canEdit });
     const html = await (
       await subject.controller.getPageById(new Request('http://localhost/projects/1', { headers: { cookie: `lang=${lang}` } }), 1)
     ).text();
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? '';
     const header = main.match(/^\s*(<header\b[\s\S]*?<\/header>)/)?.[1] ?? '';
-    expect(header).toMatch(/<span\b[^>]*aria-hidden="true"[^>]*>~\/project\/<\/span>/);
+    expect(header).toMatch(/<span aria-hidden="true"><span class="text-primary-container">~\/<\/span>project\/<\/span>/);
     expect(main.match(/<h1\b/g)).toHaveLength(1);
     expect(header.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1]).toBe('MiXeD ПроЕкт ЁЖ — v2.0');
     expect(header).toMatch(/<h1\b[^>]*data-project-field="name"[^>]*spellcheck="false"/);
@@ -208,7 +208,6 @@ describe('ProjectController.getPageById', () => {
     expect(header).not.toContain('uppercase');
     expect(main.indexOf('</header>')).toBeLessThan(main.indexOf('href="/projects"'));
     expect(main.indexOf('href="/projects"')).toBeLessThan(main.indexOf('<section'));
-    expect(main).toContain('Keep this description.');
     expect(main).not.toContain('[METADATA]');
   });
 
@@ -251,27 +250,27 @@ describe('ProjectController.getPageById', () => {
     expect(html).not.toContain('<script>alert');
   });
 
-  test('renders tag chips when project has tags, and nothing when empty', async () => {
-    const withTags = controller({
-      projects: [project({ id: 1, tags: ['TypeScript', 'Bun'] })],
-      canEdit: false,
+  test.each([false, true])('keeps the Full Brief without card description or tags (editor=%s)', async (canEdit) => {
+    const subject = controller({
+      projects: [project({ description: 'Card-only description', tags: ['Card-only tag'], content: '<p>Project body</p>' })],
+      canEdit,
     });
-    const resWithTags = await withTags.controller.getPageById(new Request('http://localhost/projects/1'), 1);
-    const htmlWithTags = await resWithTags.text();
-    const mainWithTags = htmlWithTags.match(/<main\b[\s\S]*?<\/main>/)?.[0] ?? '';
-    expect(mainWithTags).toContain('>TypeScript</span>');
-    expect(mainWithTags).toContain('>Bun</span>');
+    const html = await (await subject.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
+    expect(html).toContain('[FULL_BRIEF]');
+    expect(html).toMatch(/data-project-field="content"[^>]*>\s*<p>Project body<\/p>/);
+    expect(html).not.toContain('Card-only description');
+    expect(html).not.toContain('Card-only tag');
+    expect(html).not.toContain('data-project-field="description"');
+    expect(html).not.toContain('#descriptionNode');
 
-    const noTags = controller({
-      projects: [project({ id: 2, tags: [] })],
-      canEdit: false,
-    });
-    const resNoTags = await noTags.controller.getPageById(new Request('http://localhost/projects/2'), 2);
-    const htmlNoTags = await resNoTags.text();
-    const mainWithoutTags = htmlNoTags.match(/<main\b[\s\S]*?<\/main>/)?.[0] ?? '';
-    expect(mainWithoutTags).not.toBe('');
-    expect(mainWithoutTags).not.toContain('>TypeScript</span>');
-    expect(mainWithoutTags).not.toContain('<span class="text-[9px]');
+    const state = html.match(/data-project-mode="([^"]*)"/)?.[1];
+    if (canEdit) {
+      expect(state).toContain('&quot;name&quot;:&quot;Demo&quot;');
+      expect(state).not.toContain('&quot;description&quot;:');
+      expect(state).not.toContain('&quot;tags&quot;:');
+    } else {
+      expect(state).toBeUndefined();
+    }
   });
 });
 
@@ -465,8 +464,7 @@ describe('project destination rendering', () => {
     expect(main).toContain('[Links]');
     expect(main).not.toContain('[METADATA]');
     expect(main).not.toContain('Project ID');
-    expect(main).toContain('lg:grid-cols-12');
-    expect(main).toContain('lg:col-span-8');
+    expect(main).toMatch(/class="[^"]*\bproject-with-sidebar\b/);
     expect(main).toContain('<aside');
     const links = main.match(/<a\b[^>]*target="_blank"[^>]*>[\s\S]*?<\/a>/g) ?? [];
     expect(links).toHaveLength(2);
@@ -477,6 +475,15 @@ describe('project destination rendering', () => {
     expect(links.join('')).toContain('href="https://github.com/owner/repo"');
     expect(links.join('')).toContain('href="https://example.com/?a=&quot;quoted&quot;&amp;b=2"');
     expect(links.join('')).toContain('Live app');
+  });
+
+  test('escapes the lowercase Project name separately from the heading in the Links panel', async () => {
+    const { html } = await detail(project({ name: 'MiXeD & "ЁЖ" <SVG>', githubUrl: 'https://github.com/owner/repo' }));
+    const aside = html.match(/<aside\b[\s\S]*?<\/aside>/)?.[0] ?? '';
+    expect(aside).toContain('~/mixed &amp; &quot;ёж&quot; &lt;svg&gt;/');
+    expect(aside).not.toContain('&amp;amp;');
+    expect(aside).not.toContain('<svg>/');
+    expect(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1]).toBe('MiXeD &amp; &quot;ЁЖ&quot; &lt;SVG&gt;');
   });
 
   test.each(['githubUrl', 'liveUrl'] as const)('renders one valid destination independently (%s)', async (field) => {
@@ -531,8 +538,7 @@ describe('project destination rendering', () => {
       expect(main).not.toContain('<aside');
       expect(main).not.toContain('data-project-links');
       expect(main).not.toContain('[METADATA]');
-      expect(main).not.toContain('lg:grid-cols-12');
-      expect(main).not.toContain('lg:col-span-8');
+      expect(main).not.toContain('project-with-sidebar');
       expect(main).not.toContain('javascript:');
       expect(main).not.toContain('password@example.com');
     }
@@ -546,9 +552,10 @@ describe('project destination rendering', () => {
     expect(html).toContain('откроется в новой вкладке');
     const { html: owner } = await detail(project(), true);
     expect(owner).toContain('<aside');
-    expect(owner).toContain('lg:grid-cols-12');
+    expect(owner).toMatch(/class="[^"]*\bproject-with-sidebar\b/);
     expect(owner).toContain('id="project-upload-trigger"');
     expect(owner).toContain('id="project-visibility-toggle"');
+    expect(owner).toMatch(/<div\b[^>]*\bhidden>\s*<img data-project-preview\b/);
     expect(owner).not.toContain('data-project-links');
     expect(owner).not.toContain('[METADATA]');
     const { response, html: hidden } = await detail(project({ isHidden: true, githubUrl: 'https://github.com/owner/repo' }));
@@ -637,6 +644,8 @@ describe('project cards', () => {
     expect(html).toContain('<picture>');
     expect(html).toContain(' data-src="/public/projects/pantheon-pixel.png"');
     expect(html).toContain('data-project-motion="/public/projects/pantheon-pixel-motion-480.webp"');
+    expect(html).not.toContain('pantheon-wide');
+    expect(html).not.toContain('data-project-motion-toggle');
     expect(html).not.toMatch(/\ssrc(?:set)?\s*=/);
     expect(html).toContain('width="1448" height="1086"');
     expect(html).toContain('loading="lazy"');
@@ -649,29 +658,6 @@ describe('project cards', () => {
     expect(custom).not.toMatch(/<source/);
     expect(custom).not.toContain('data-project-motion');
     expect(custom).not.toMatch(/\ssrc(?:set)?\s*=/);
-  });
-
-  test('the detail page loads one responsive derivative eagerly', async () => {
-    const subject = controller({ projects: [project({ image: '/public/projects/interpreter-pixel.png' })] });
-    const html = await (await subject.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
-    expect(html).toContain('sizes="(max-width: 767px) 100vw, 768px" srcset="/public/projects/interpreter-pixel-400.avif 400w, ');
-    expect(html).toContain(
-      'type="image/webp" sizes="(max-width: 767px) 100vw, 768px" srcset="/public/projects/interpreter-pixel-400.webp 400w',
-    );
-    expect(html).toContain('src="/public/projects/interpreter-pixel.png"');
-    expect(html).toContain('fetchpriority="high"');
-    expect(html).toContain('decoding="async"');
-    expect(html).toContain('width="1448" height="1086"');
-    expect(html).not.toContain('loading="lazy"');
-    expect(html).not.toContain('data-srcset');
-    expect(html).toContain('/public/projects-motion.js');
-    expect(html).toContain('data-project-motion="/public/projects/interpreter-pixel-motion-960.webp"');
-    const owner = controller({ projects: [project({ image: '/public/projects/interpreter-pixel.png' })], canEdit: true });
-    const ownerHtml = await (await owner.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
-    expect(ownerHtml).toContain('data-project-preview');
-    expect(ownerHtml).toContain('/public/projects-motion.js');
-    expect(ownerHtml).not.toMatch(/<source/);
-    expect(ownerHtml).not.toContain('data-project-motion=');
   });
 
   test('missing or unsafe image URLs keep a useful fallback, never an empty or executable image', async () => {
@@ -702,14 +688,17 @@ describe('project cards', () => {
     expect(empty).toContain('Пока нет опубликованных проектов');
   });
 
-  test('detail content keeps supplied source links and owner-only controls', async () => {
+  test('detail content keeps supplied source links without deriving destinations from the Full Brief', async () => {
     const item = project({ content: '<p><a href="https://github.com/begenchgeldyev/pantheon">Source</a></p>' });
     const req = new Request('http://localhost/projects/1');
     const visitor = await (await controller({ projects: [item] }).controller.getPageById(req, 1)).text();
     expect(visitor).toContain('href="https://github.com/begenchgeldyev/pantheon"');
+    expect(visitor).not.toContain('data-project-links');
+    expect(visitor).not.toContain('<aside');
     expect(visitor).not.toContain('id="project-upload-trigger"');
     const owner = await (await controller({ projects: [item], canEdit: true }).controller.getPageById(req, 1)).text();
     expect(owner).toContain('id="project-upload-trigger"');
+    expect(owner).not.toContain('data-project-links');
   });
 
   test('cards show tags without a project icon', async () => {
@@ -719,5 +708,77 @@ describe('project cards', () => {
     const html = await (await subject.get(hxList())).text();
     expect(html).toContain('>Go<');
     expect(html).not.toContain('material-symbols-outlined');
+  });
+});
+
+describe('project detail artwork', () => {
+  test.each([
+    { name: 'pantheon', lang: 'en' },
+    { name: 'bg-platform', lang: 'ru' },
+    { name: 'interpreter', lang: 'en' },
+  ])('loads the wide $name static asset eagerly and supplies its autoplay URL without a motion control', async ({ name, lang }) => {
+    const base = `/public/projects/${name}`;
+    const subject = controller({ projects: [project({ image: `${base}-pixel.png` })] });
+    const request = new Request('http://localhost/projects/1', { headers: { cookie: `lang=${lang}` } });
+    const html = await (await subject.controller.getPageById(request, 1)).text();
+    const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? '';
+    const preview = main.match(/<div\b[^>]*>\s*<picture>\s*(<img\b[^>]*data-project-preview[^>]*>)\s*<\/picture>\s*<\/div>/)?.[1] ?? '';
+    expect(preview).toContain(`src="${base}-wide.webp"`);
+    expect(preview).toContain(`data-project-motion="${base}-wide-motion.webp"`);
+    expect(preview).toContain('fetchpriority="high"');
+    expect(preview).toContain('decoding="async"');
+    expect(preview).toContain('width="1440" height="720"');
+    expect(preview).not.toContain('loading="lazy"');
+    expect(main).not.toContain(`${base}-pixel`);
+    expect(main).not.toContain('<source');
+    expect(html).toContain('/public/projects-motion.js');
+    expect(html).not.toContain('project-motion-toggle');
+  });
+
+  test('leaves the editor preview on the original asset without motion', async () => {
+    const image = '/public/projects/interpreter-pixel.png';
+    const subject = controller({ projects: [project({ image })], canEdit: true });
+    const html = await (await subject.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
+    const preview = html.match(/<img\b[^>]*data-project-preview[^>]*>/)?.[0] ?? '';
+    expect(preview).toContain(`src="${image}"`);
+    expect(preview).toContain('width="1448" height="1086"');
+    expect(html).not.toContain('<source');
+    expect(html).not.toContain('data-project-motion=');
+    expect(html).not.toContain('data-project-motion-toggle');
+    expect(html).toContain('data-admin-editable="image"');
+  });
+
+  test('serves the same wide detail artwork to read-only sessions and visitors', async () => {
+    const projects = [project({ image: '/public/projects/interpreter-pixel.png' })];
+    const req = new Request('http://localhost/projects/1');
+    const visitor = await (await controller({ projects }).controller.getPageById(req, 1)).text();
+    const readOnly = await (await controller({ projects, access: 'read-only' }).controller.getPageById(req, 1)).text();
+    expect(readOnly).toBe(visitor);
+    expect(readOnly).toContain('data-project-motion="/public/projects/interpreter-wide-motion.webp"');
+    expect(readOnly).not.toContain('data-project-motion-toggle');
+  });
+
+  test.each([false, true])('keeps custom detail previews unenhanced and escaped (editor=%s)', async (canEdit) => {
+    const image = '/public/image.png" onerror="alert(1)';
+    const subject = controller({ projects: [project({ image })], canEdit });
+    const html = await (await subject.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
+    const preview = html.match(/<img\b[^>]*data-project-preview[^>]*>/)?.[0] ?? '';
+    expect(preview).toContain('src="/public/image.png&quot; onerror=&quot;alert(1)"');
+    expect(preview).not.toContain(' onerror="');
+    expect(preview).not.toContain(' width=');
+    expect(preview).not.toContain(' height=');
+    expect(html).not.toContain('<source');
+    expect(html).not.toContain('data-project-motion=');
+    expect(html).not.toContain('data-project-motion-toggle');
+  });
+
+  test('keeps a stored image upload intact in the editor preview and state', async () => {
+    const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const subject = controller({ projects: [project({ image })], canEdit: true });
+    const html = await (await subject.controller.getPageById(new Request('http://localhost/projects/1'), 1)).text();
+    const preview = html.match(/<img\b[^>]*data-project-preview[^>]*>/)?.[0] ?? '';
+    expect(preview).toContain(`src="${image}"`);
+    expect(preview).not.toContain('data-project-motion');
+    expect(html).toContain(`&quot;image&quot;:&quot;${image}&quot;`);
   });
 });
