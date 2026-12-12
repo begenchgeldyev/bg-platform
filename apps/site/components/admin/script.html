@@ -187,8 +187,8 @@
       item.type = 'button';
       item.dataset.projectId = String(proj.id);
       item.className = isSelected
-        ? 'w-full text-left p-3 border border-primary-container/50 bg-surface-container-high transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-outline/60 disabled:opacity-50 disabled:cursor-not-allowed'
-        : 'w-full text-left p-3 border border-outline-variant/30 bg-surface/50 hover:border-outline-variant/70 hover:bg-surface transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-outline/60 disabled:opacity-50 disabled:cursor-not-allowed';
+        ? 'w-full text-left p-3 border border-primary-container/50 bg-surface-container-high transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+        : 'w-full text-left p-3 border border-outline-variant/30 bg-surface/50 hover:border-outline-variant/70 hover:bg-surface transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
       if (inFlight) {
         item.disabled = true;

@@ -88,7 +88,7 @@ export function renderAdminHeader(section: 'Projects' | 'Visits') {
   const links = (['Projects', 'Visits'] as const)
     .map((label) => {
       const active = label === section;
-      return `<a href="${label === 'Visits' ? '/admin/visits' : '/admin'}" ${active ? 'aria-current="page"' : ''} class="inline-flex min-h-11 items-center border-b-2 text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${active ? 'border-primary-container font-bold text-on-surface' : 'border-transparent text-on-surface-variant hover:text-white'}">${label}</a>`;
+      return `<a href="${label === 'Visits' ? '/admin/visits' : '/admin'}" ${active ? 'aria-current="page"' : ''} class="inline-flex min-h-11 items-center border-b-2 text-[15px] ${active ? 'border-primary-container font-bold text-on-surface' : 'border-transparent text-on-surface-variant hover:text-white'}">${label}</a>`;
     })
     .join('');
   return renderComponentTemplate('admin/navigation.html', { links });

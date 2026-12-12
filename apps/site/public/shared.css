@@ -67,10 +67,24 @@
   flex-shrink: 0;
   vertical-align: middle;
 }
-a:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+:focus,
+:is(input, textarea, select):focus {
+  outline: none;
+}
+:is(input, textarea, select):focus {
+  box-shadow: none;
+}
+a[href]:focus-visible:not(:where(.project-card-link, .contributions .log-row, .visit-period a)),
+button:focus-visible:not(:where([data-role-switch], [data-terminal-launcher], [data-terminal-fullscreen], [data-terminal-close])),
+summary:focus-visible,
+:where(button[data-project-id]:focus-visible > div > span),
+[data-role-switch]:focus-visible > [aria-hidden="true"],
+[data-role-switch]:focus-visible [data-role-word],
+:where(input[type="checkbox"]:focus-visible + span),
+.project-empty:focus-visible > :first-child {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.12em;
 }
 #terminal-body {
   overflow-wrap: anywhere;
@@ -276,8 +290,6 @@ body {
   caret-color: transparent;
 }
 #terminal-input:focus {
-  outline: none;
-  box-shadow: none;
   border: none;
 }
 ::-webkit-scrollbar {
