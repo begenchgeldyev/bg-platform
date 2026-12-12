@@ -43,6 +43,13 @@
       "when": 1797059861824,
       "tag": "0005_visitor_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797063442204,
+      "tag": "0006_delete_hidden_telegram_bot",
+      "breakpoints": true
     }
   ]
 }

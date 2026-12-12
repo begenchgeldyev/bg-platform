@@ -71,9 +71,9 @@ test('legacy icon values are ignored and cannot be updated', () => {
 
 describe('image', () => {
   test('keeps a public path', () => {
-    expect(parseProjectChanges({ image: '/public/projects/telegram-bot.jpg' })).toEqual({
+    expect(parseProjectChanges({ image: '/public/projects/demo-cover.jpg' })).toEqual({
       ok: true,
-      value: { image: '/public/projects/telegram-bot.jpg' },
+      value: { image: '/public/projects/demo-cover.jpg' },
     });
   });
 
@@ -133,7 +133,7 @@ describe('photo paths', () => {
   });
 
   test('keeps valid public filenames, including a literal percent', () => {
-    for (const image of ['/public/a%25.png', '/public/projects/telegram-bot.jpg']) {
+    for (const image of ['/public/a%25.png', '/public/projects/demo-cover.jpg']) {
       expect(parseProjectChanges({ image })).toEqual({ ok: true, value: { image } });
     }
   });

@@ -394,7 +394,7 @@ describe('ProjectController writes', () => {
     const { controller: subject, repository } = controller({ projects: [project({ tags: ['Go'] })], canEdit: true });
     const response = await subject.patch(
       jsonWrite(
-        { name: 'Telegram Bot v2', description: 'A bot', image: '', content: '<p>Body</p>', isHidden: false },
+        { name: 'Demo v2', description: 'Updated description', image: '', content: '<p>Body</p>', isHidden: false },
         { method: 'PATCH', id: 1 },
       ),
       1,
@@ -405,14 +405,14 @@ describe('ProjectController writes', () => {
     expect(repository.updates[0]?.id).toBe(1);
     expect(Object.keys(repository.updates[0]?.changes ?? {}).sort()).toEqual(['content', 'description', 'image', 'isHidden', 'name']);
     expect(repository.updates[0]?.changes).toEqual({
-      name: 'Telegram Bot v2',
-      description: 'A bot',
+      name: 'Demo v2',
+      description: 'Updated description',
       image: null,
       content: '<p>Body</p>',
       isHidden: false,
     });
     const persisted = await repository.findById(1);
-    expect(persisted?.name).toBe('Telegram Bot v2');
+    expect(persisted?.name).toBe('Demo v2');
     expect(persisted?.tags).toEqual(['Go']);
   });
 
