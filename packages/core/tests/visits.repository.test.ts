@@ -81,7 +81,8 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
       await probeClient`SET statement_timeout = '4s'`;
       const db = drizzle(probeClient);
       await run(new VisitsRepository(db), new MetricsRepository(db));
-      expect(await probeClient`SHOW statement_timeout`).toEqual([{ statement_timeout: '4s' }]);
+      const settings: { statement_timeout: string }[] = await probeClient`SHOW statement_timeout`;
+      expect(settings).toEqual([{ statement_timeout: '4s' }]);
     } finally {
       await probeClient.close();
     }
@@ -113,6 +114,18 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
         { day: expect.any(String), path: '/resume.pdf', hits: 1, projectName: null },
       ]);
     });
+  });
+
+  test('adds concurrent anonymous increments to the observed UTC day only', async () => {
+    const path = '/resume.pdf';
+    await metrics.record(path, 500, '2026-12-31');
+    await Promise.all([
+      metrics.record(path, 125, '2026-12-31'),
+      metrics.record(path, 75, '2026-12-31'),
+      metrics.record(path, 8, '2027-01-01'),
+    ]);
+    expect(await metrics.list('2026-12-31', '2026-12-31')).toEqual([{ day: '2026-12-31', path, hits: 700, projectName: null }]);
+    expect(await metrics.list('2027-01-01', '2027-01-01')).toEqual([{ day: '2027-01-01', path, hits: 8, projectName: null }]);
   });
 
   test('cancels a blocked canonical list and can read after the lock is released', async () => {
@@ -290,7 +303,9 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     ]);
 
     await repository.rollupAndPrune(new Date('2026-04-15T00:00:00Z'));
-    expect(await client`SELECT breakdowns FROM visit_daily_totals`).toEqual([{ breakdowns: { sources, paths, languages, devices } }]);
+    const breakdowns = { sources, paths, languages, devices };
+    const totals: { breakdowns: typeof breakdowns }[] = await client`SELECT breakdowns FROM visit_daily_totals`;
+    expect(totals).toEqual([{ breakdowns }]);
   });
 
   test('filters exact address and path over inclusive journal dates before paginating and breaks ties by id', async () => {

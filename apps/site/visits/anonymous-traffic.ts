@@ -3,7 +3,8 @@ import { type MetricsRepository, sessionEmail } from '@bg/core';
 const MAX_PATH_LENGTH = 1024;
 const MAX_USER_AGENT_LENGTH = 1024;
 const MAX_CONCURRENT = 4;
-const MAX_PENDING = 32;
+const MAX_PENDING_VISITS = 32;
+const MAX_PENDING_COUNTERS = 2_048;
 const BOT = /\b(?:[\w-]*bot|crawler|spider|slurp|headlesschrome|curl|wget)\b/i;
 
 export type PublicPageView = { path: string; userAgent: string };
@@ -31,7 +32,11 @@ export function isResumePdfView(req: Request, response: Response, path: string):
   );
 }
 
-export function createTrafficWriter<T extends string | object>(write: (input: T) => Promise<void>, failureMessage: string) {
+export function createTrafficWriter<T extends object>(
+  write: (input: T) => Promise<void>,
+  failureMessage: string,
+  limit = MAX_PENDING_VISITS,
+) {
   const queue: T[] = [];
   let active = 0;
 
@@ -56,13 +61,39 @@ export function createTrafficWriter<T extends string | object>(write: (input: T)
   }
 
   return (prepare: () => T) => {
-    if (active + queue.length >= MAX_PENDING) return;
+    if (active + queue.length >= limit) return;
     queue.push(prepare());
     drain();
   };
 }
 
-export function createAnonymousTraffic(repository: Pick<MetricsRepository, 'record'>) {
-  const write = createTrafficWriter((path: string) => repository.record(path), 'Traffic: record failed');
-  return { record: (path: string): void => write(() => path) };
+type Counter = { day: string; path: string; hits: number };
+
+export function createAnonymousTraffic(repository: Pick<MetricsRepository, 'record'>, now = () => new Date()) {
+  const pending = new Map<string, Counter>();
+  const write = createTrafficWriter(
+    ({ day, path, hits }: Counter) => {
+      pending.delete(day + path);
+      return repository.record(path, hits, day);
+    },
+    'Traffic: record failed',
+    MAX_PENDING_COUNTERS,
+  );
+
+  function record(path: string) {
+    const day = now().toISOString().slice(0, 10);
+    const key = day + path;
+    const counter = pending.get(key);
+    if (counter) {
+      counter.hits++;
+      return;
+    }
+    write(() => {
+      const counter = { day, path, hits: 1 };
+      pending.set(key, counter);
+      return counter;
+    });
+  }
+
+  return { record };
 }

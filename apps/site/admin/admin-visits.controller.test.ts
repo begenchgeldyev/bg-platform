@@ -15,7 +15,7 @@ const overview: VisitsOverview = {
   devices: [],
   languages: [],
 };
-const row: VisitsJournalPage['rows'][number] = {
+const row = {
   id: 5,
   visitedAt: new Date('2026-12-10T00:01:05Z'),
   ip: '192.0.2.7',
@@ -27,7 +27,7 @@ const row: VisitsJournalPage['rows'][number] = {
   language: 'en',
   city: null,
   country: null,
-};
+} satisfies VisitsJournalPage['rows'][number];
 
 function fixture(
   access: ProjectAccess = 'editor',

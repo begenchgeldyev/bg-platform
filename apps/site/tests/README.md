@@ -96,11 +96,12 @@ run a separate local site against a migrated disposable database with
 direct access. Use synthetic requests; do not enable recording against the shared
 preview database.
 
-The SQL integration test applies committed migrations and truncates both visit
-tables between cases. Run it only against disposable PostgreSQL, never preview's
-database or production. It is skipped unless `VISITS_TEST_DATABASE_URL` is set and
-requires `127.0.0.1`, a port other than 5432/5433, and a matching test database and
-role named `visits_test` (or `visits_test` with underscore-delimited suffixes).
+The SQL integration test applies committed migrations and truncates `visit_daily_totals`,
+`visits` and `daily_metrics` before each case. Run it only against disposable
+PostgreSQL, never preview's database or production. It is skipped unless
+`VISITS_TEST_DATABASE_URL` is set and requires `127.0.0.1`, a port other than
+5432/5433, and a matching test database and role named `visits_test` (or
+`visits_test` with underscore-delimited suffixes).
 For example, with Docker and the PostgreSQL 17 image:
 
 ```sh

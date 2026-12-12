@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
 import { createGeoIpLookup } from './geo-ip';
 
 const GEOGRAPHY = { country: 'Australia', city: 'Sydney' };
@@ -150,16 +150,17 @@ test.each([
 });
 
 test('shares pending and cached results across equivalent spellings without bypassing the concurrency cap', async () => {
-  const pending = Promise.withResolvers<Response>();
-  const { lookup, requests } = fixture(() => pending.promise.then((response) => response.clone()));
+  const pending = Promise.withResolvers<void>();
+  const { lookup, requests } = fixture(() => pending.promise.then(() => geoResponse()));
   const first = lookup('8.8.4.4');
   const otherLookups = ['1.1.1.1', '1.0.0.1', '8.8.8.8'].map(lookup);
   const duplicate = lookup('::ffff:808:404');
   const skipped = await lookup('9.9.9.9');
   expect(skipped).toBeNull();
   expect(requests).toHaveLength(4);
-  pending.resolve(geoResponse());
-  expect(await Promise.all([first, duplicate, ...otherLookups])).toEqual(Array(5).fill(GEOGRAPHY));
+  pending.resolve();
+  const lookups = [first, duplicate, ...otherLookups];
+  expect(await Promise.all(lookups)).toEqual(Array(5).fill(GEOGRAPHY));
   expect(await lookup('::ffff:8.8.4.4')).toEqual(GEOGRAPHY);
   expect(requests).toHaveLength(4);
   expect(await lookup('9.9.9.9')).toEqual(GEOGRAPHY);
@@ -227,6 +228,31 @@ test('aborts a stalled fetch or response body in one second and releases the pen
   expect(requests).toHaveLength(2);
   advance(30_000);
   expect(await lookup('8.8.8.8')).toEqual(GEOGRAPHY);
+});
+
+test('one idle timer removes failed and successful lookups at their deadlines without another request', async () => {
+  jest.useFakeTimers();
+  try {
+    const { lookup, requests, advance } = fixture((_, index) => (index === 1 ? new Response(null, { status: 503 }) : geoResponse()));
+    expect(await lookup('1.1.1.1')).toEqual(GEOGRAPHY);
+    expect(await lookup('8.8.8.8')).toBeNull();
+    expect(jest.getTimerCount()).toBe(1);
+    advance(30_000);
+    jest.advanceTimersByTime(30_000);
+    expect(jest.getTimerCount()).toBe(1);
+    advance(-30_000);
+    expect(await lookup('8.8.8.8')).toEqual(GEOGRAPHY);
+    expect(await lookup('1.1.1.1')).toEqual(GEOGRAPHY);
+    expect(requests).toHaveLength(3);
+    advance(3_600_000);
+    jest.advanceTimersByTime(3_600_000);
+    expect(jest.getTimerCount()).toBe(0);
+    advance(-3_600_000);
+    expect(await lookup('1.1.1.1')).toEqual(GEOGRAPHY);
+    expect(requests).toHaveLength(4);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('bounds the cache without discarding recent entries', async () => {

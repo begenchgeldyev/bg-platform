@@ -91,6 +91,21 @@ export function createGeoIpLookup({ fetch: fetchIp = fetch, now = Date.now }: Ge
   const inFlight = new Map<string, Promise<LookupResult>>();
   let requestStarts: number[] = [];
   let cooldownUntil = -Infinity;
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function expireCache() {
+    clearTimeout(expiryTimer);
+    const time = now();
+    let next = Infinity;
+    for (const [address, entry] of cache) {
+      if (entry.expiresAt <= time) cache.delete(address);
+      else next = Math.min(next, entry.expiresAt);
+    }
+    if (next !== Infinity) {
+      expiryTimer = setTimeout(expireCache, next - time);
+      expiryTimer.unref();
+    }
+  }
 
   async function fetchGeography(ip: string, signal: AbortSignal): Promise<LookupResult> {
     const response = await fetchIp(`${PROVIDER_URL}${ip}`, { method: 'GET', redirect: 'error', referrerPolicy: 'no-referrer', signal });
@@ -139,6 +154,7 @@ export function createGeoIpLookup({ fetch: fetchIp = fetch, now = Date.now }: Ge
           if (!oldest.done) cache.delete(oldest.value);
         }
         cache.set(address, { result, expiresAt: now() + (result ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) });
+        expireCache();
         return result;
       } finally {
         inFlight.delete(address);

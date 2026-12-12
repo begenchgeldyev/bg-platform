@@ -51,10 +51,12 @@ test.each([false, true])('serves pages without reading visitor IP when collectio
   function withForwardedIp(path: string) {
     const req = request(path, { headers: { 'X-Forwarded-For': '203.0.113.1' } });
     const get = req.headers.get.bind(req.headers);
-    req.headers.get = (name) => {
-      if (name.toLowerCase() === 'x-forwarded-for') forwardedReads++;
-      return get(name);
-    };
+    Object.defineProperty(req.headers, 'get', {
+      value(name: string) {
+        if (name.toLowerCase() === 'x-forwarded-for') forwardedReads++;
+        return get(name);
+      },
+    });
     return req;
   }
 

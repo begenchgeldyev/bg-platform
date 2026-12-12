@@ -23,15 +23,16 @@ export async function pruneExpiredDailyMetrics(tx: Pick<Db, 'execute'>, cutoff: 
 export class MetricsRepository {
   constructor(private readonly db: Db) {}
 
-  async record(path: string) {
+  async record(path: string, hits = 1, day = new Date().toISOString().slice(0, 10)) {
+    if (!Number.isSafeInteger(hits) || hits < 1 || hits > 2147483647) return;
     const project = /^\/projects\/([1-9]\d{0,9})$/.exec(path);
     if (!project && !['/', '/projects', '/resume', '/resume.pdf'].includes(path)) return;
     if (project && Number(project[1]) > 2147483647) return;
     await withAnalyticsTransaction(this.db, (tx) =>
       tx.execute(sql`
-        insert into ${dailyMetrics} (day, path)
-        values ((statement_timestamp() at time zone 'UTC')::date, ${path})
-        on conflict (day, path) do update set hits = ${dailyMetrics.hits} + 1
+        insert into ${dailyMetrics} (day, path, hits)
+        values (${day}::date, ${path}, ${hits})
+        on conflict (day, path) do update set hits = ${dailyMetrics.hits} + excluded.hits
       `),
     );
   }
