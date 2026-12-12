@@ -52,7 +52,7 @@ function contributionsFor(prCount: number, repoCount: number): Contribution[] {
 }
 
 describe('contributionsUrl', () => {
-  test('asks GitHub search for public open and merged PRs by the owner outside their own repositories', () => {
+  test('asks GitHub search for public PRs by the owner outside their own repositories', () => {
     const url = new URL(contributionsUrl(GITHUB_USER));
     expect(url.origin + url.pathname).toBe('https://api.github.com/search/issues');
     expect(url.searchParams.get('q')).toBe(contributionsQuery(GITHUB_USER));
@@ -82,9 +82,11 @@ describe('normalizeContributions', () => {
     expect(normalizeContributions({ items: [rawMerged()] })).toEqual([contribution({ date: '2026-09-14T10:00:00Z', status: 'merged' })]);
   });
 
-  test('drops closed pull requests that were never merged', () => {
-    const closed = rawOpen({ state: 'closed', created_at: '2023-04-02T09:00:00Z' });
-    expect(normalizeContributions({ items: [closed] })).toEqual([]);
+  test('keeps closed unmerged pull requests with their creation date', () => {
+    for (const pull_request of [{ merged_at: null }, {}]) {
+      const closed = rawOpen({ state: 'closed', created_at: '2023-04-02T09:00:00Z', pull_request });
+      expect(normalizeContributions({ items: [closed] })).toEqual([contribution({ date: '2023-04-02T09:00:00Z', status: 'closed' })]);
+    }
   });
 
   test('drops items without a usable date, and malformed items', () => {
@@ -92,9 +94,9 @@ describe('normalizeContributions', () => {
       items: [
         rawOpen({ created_at: undefined }),
         rawOpen({ created_at: '' }),
-        rawOpen({ state: 'closed' }),
-        rawOpen({ pull_request: {}, state: 'closed' }),
-        rawOpen({ pull_request: null, state: 'closed' }),
+        rawOpen({ state: 'closed', created_at: undefined }),
+        rawOpen({ state: 'unknown' }),
+        rawOpen({ state: undefined }),
         rawOpen({ title: '' }),
         rawOpen({ html_url: 'https://example.com/oven-sh/bun/pull/1' }),
         rawOpen({ html_url: undefined }),
@@ -116,20 +118,20 @@ describe('normalizeContributions', () => {
     expect(item.repo).toBe('oven-sh/bun');
   });
 
-  test('sorts newest first across merged and open dates and slices to the limit', () => {
+  test('sorts by merge or creation date across all statuses and slices to the limit', () => {
     const items = normalizeContributions(
       {
         items: [
           rawMerged({ number: 1, pull_request: { merged_at: '2026-09-14T00:00:00Z' } }),
           rawOpen({ number: 2, created_at: '2026-11-20T00:00:00Z' }),
-          rawOpen({ number: 3, created_at: '2026-10-01T00:00:00Z' }),
+          rawOpen({ number: 3, state: 'closed', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-12-12T00:00:00Z' }),
         ],
       },
       2,
     );
 
     expect(items.map((item) => item.number)).toEqual([2, 3]);
-    expect(items.map((item) => item.status)).toEqual(['open', 'open']);
+    expect(items.map((item) => item.status)).toEqual(['open', 'closed']);
     expect(normalizeContributions({ items: [rawOpen()] }, 0)).toEqual([]);
   });
 
@@ -338,7 +340,7 @@ describe('ContributionsController', () => {
     return new ContributionsController(cache);
   }
 
-  test('renders both statuses, the command bar, and escapes the payload', async () => {
+  test('renders all three statuses, the command bar, and escapes the payload', async () => {
     const items = [
       contribution({ repo: 'oven-sh/bun', title: 'fix: use <T> & "quotes"', date: '2026-11-20T09:00:00Z', status: 'open' }),
       contribution({
@@ -348,6 +350,7 @@ describe('ContributionsController', () => {
         date: '2026-09-14T10:00:00Z',
         status: 'merged',
       }),
+      contribution({ number: 54276, repo: 'pingdotgg/t3code', url: 'https://github.com/pingdotgg/t3code/pull/54276', status: 'closed' }),
     ];
     const response = await controller(items).get(new Request('http://localhost/api/contributions', { headers: { 'HX-Request': 'true' } }));
 
@@ -355,25 +358,32 @@ describe('ContributionsController', () => {
     const html = await response.text();
     expect(html).toStartWith('<div class="log">');
     expect(html).toContain('<code><span>$</span> gh search prs --author=begenchgeldyev</code>');
-    expect(html).toContain('2 PRs / 2 repositories');
+    expect(html).toContain('3 PRs / 3 repositories');
     expect(html).toContain('<span class="status status-open">open</span>');
     expect(html).toContain('<span class="status status-merged">merged</span>');
+    expect(html).toContain('<span class="status status-closed">closed</span>');
+    expect(html).toContain('href="https://github.com/pingdotgg/t3code/pull/54276"');
     expect(html).toContain('fix: use &lt;T&gt; &amp; &quot;quotes&quot;');
     expect(html).not.toContain('<T>');
     expect(html).toContain('<time datetime="2026-11-20T09:00:00Z">2026-11-20</time>');
     expect(html).not.toContain('log-dot');
-    expect(html.match(/<li>/g)).toHaveLength(2);
+    expect(html.match(/<li>/g)).toHaveLength(3);
   });
 
   test('renders the Russian labels and the localized summary', async () => {
-    const items = [contribution({ status: 'open' }), contribution({ number: 2, status: 'merged', date: '2026-09-14T10:00:00Z' })];
+    const items = [
+      contribution({ status: 'open' }),
+      contribution({ number: 2, status: 'merged', date: '2026-09-14T10:00:00Z' }),
+      contribution({ number: 3, status: 'closed' }),
+    ];
     const ru = await controller(items).get(
       new Request('http://localhost/api/contributions', { headers: { 'HX-Request': 'true', cookie: 'lang=ru' } }),
     );
     const html = await ru.text();
     expect(html).toContain('<span class="status status-open">открыт</span>');
     expect(html).toContain('<span class="status status-merged">смержен</span>');
-    expect(html).toContain('2 PR / 1 репозиторий');
+    expect(html).toContain('<span class="status status-closed">закрыт</span>');
+    expect(html).toContain('3 PR / 1 репозиторий');
   });
 
   test('renders the localized empty state', async () => {
@@ -387,9 +397,9 @@ describe('ContributionsController', () => {
   });
 
   test('answers plain requests with JSON', async () => {
-    const response = await controller([contribution()]).get(new Request('http://localhost/api/contributions'));
+    const response = await controller([contribution({ status: 'closed' })]).get(new Request('http://localhost/api/contributions'));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ contributions: [contribution()] });
+    expect(await response.json()).toEqual({ contributions: [contribution({ status: 'closed' })] });
   });
 
   test('answers 502 when the cache rejects', async () => {
