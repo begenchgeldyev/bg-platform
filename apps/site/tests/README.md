@@ -28,14 +28,15 @@ not establish actual browser tab-strip repaint or image HTTP availability; those
 require separate HTTP checks and real-browser visual acceptance. The 16px icon and
 Apple touch icon remain static even when the runtime is enabled.
 
-# Browser motion checks
+# Browser checks
 
 Run the site on a free port, then use the existing Playwright and Chromium installation.
 These scripts intentionally do not add a workspace dependency or install browsers.
 
-`bun run preview` serves the current checkout on port 8613, and `bun run test:browser`
-runs every `*.browser.ts` below against `SITE_URL` (default `http://localhost:8613`).
-The manual form, when you need one script at a time:
+`bun run preview` serves the current checkout on port 8613. `bun run test:browser`
+probes `SITE_URL` (default `http://localhost:8613`) and runs every `*.browser.ts`.
+The motion checks below use that site; the Admin Visits fixture starts its own
+loopback server. The manual form for the site-dependent scripts:
 
 ```sh
 PORT=8625 bun --hot apps/site/server.ts
@@ -75,3 +76,71 @@ Screenshots/JSON stay in `EVIDENCE_DIR`, never in the repository. Transition fra
 screenshots pause the actual CSS animations at 0/70/160ms; a separate unpaused run
 asserts intermediate opacity/movement and normal completion. Hero PNG frames use
 the real running animation, not substituted text or slowed production timers.
+
+# Visitor analytics checks
+
+Run the focused Bun tests from the repository root. They probe anonymous page
+and Resume PDF counting, completed public responses (including `304`), paused
+detailed collection without IP extraction, proxy trust, nonblocking writes,
+maintenance scheduling, and the Admin access and journal contract. GeoIP uses
+stubbed fetch; the tests do not contact the provider:
+
+```sh
+bun test apps/site/site-fetch.test.ts apps/site/app-container.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
+```
+
+Detailed capture is off by default, including in local preview. Anonymous counts
+continue with detailed capture off. To exercise the journal with recorded visits,
+run a separate local site against a migrated disposable database with
+`VISITS_ENABLED=1`, `VISITS_GEOIP_ENABLED=0`, and `VISITS_TRUST_CADDY` unset for
+direct access. Use synthetic requests; do not enable recording against the shared
+preview database.
+
+The SQL integration test applies committed migrations and truncates `visit_daily_totals`,
+`visits` and `daily_metrics` before each case. Run it only against disposable
+PostgreSQL, never preview's database or production. It is skipped unless
+`VISITS_TEST_DATABASE_URL` is set and requires `127.0.0.1`, a port other than
+5432/5433, and a matching test database and role named `visits_test` (or
+`visits_test` with underscore-delimited suffixes).
+For example, with Docker and the PostgreSQL 17 image:
+
+```sh
+(
+  set -eu
+  db="bg-visits-test-$$"
+  docker run --rm -d --name "$db" -p 127.0.0.1::5432 \
+    -e POSTGRES_USER=visits_test -e POSTGRES_DB=visits_test \
+    -e POSTGRES_PASSWORD=disposable-visits-test postgres:17-alpine \
+    -c timezone=America/Los_Angeles
+  trap 'docker stop "$db" >/dev/null' EXIT
+  for attempt in $(seq 1 30); do
+    docker exec "$db" pg_isready -h 127.0.0.1 -U visits_test -d visits_test && break
+    [ "$attempt" -lt 30 ] || exit 1
+    sleep 1
+  done
+  bind=$(docker port "$db" 5432/tcp)
+  url="postgres://visits_test:disposable-visits-test@127.0.0.1:${bind##*:}/visits_test"
+  DATABASE_URL="$url" bun run db:migrate
+  DATABASE_URL="$url" bun run db:migrate
+  VISITS_TEST_DATABASE_URL="$url" bun test packages/core/tests/visits.repository.test.ts
+)
+```
+
+The migration probe checks that the committed migrations apply and can rerun.
+The repository tests check UTC windows in a non-UTC database session, journal
+filters and ordering, deduplication, transactional rollup and retry, and expiry
+of anonymous page and PDF counts. All rows in these checks are synthetic.
+
+Run the Admin Visits browser fixture on its own without preview or PostgreSQL:
+
+```sh
+PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium \
+  bun apps/site/tests/admin-visits.browser.ts
+```
+
+It binds to `127.0.0.1` on an ephemeral port, uses synthetic repositories and an
+injected access decision, and blocks off-origin requests and unexpected POSTs.
+It checks Projects/Visits navigation, anonymous totals, details, keyboard paging,
+exact filters, retry, narrow viewport wrapping, empty state and access loss.
+The fixture does not test production routing, authentication, PostgreSQL, or any
+live provider request; it makes no Admin mutations.

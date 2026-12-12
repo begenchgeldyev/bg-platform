@@ -60,8 +60,24 @@ _Avoid_: command bar, input field, textbox, composer
 ### Architecture
 
 **Admin**:
-The owner-only editing page at `/admin`. English only, never cached, never indexed.
+The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts, visitor estimates and the visit journal. English only, never cached, never indexed.
 _Avoid_: dashboard, CMS, back office, panel
+
+**Visit / view**:
+A view is one eligible public page load counted anonymously, including an HTTP `304` revalidation. When detailed collection is enabled, the same load can also produce a visit, a technical record in the journal. Neither proves that a person saw the page.
+_Avoid_: hit (which can include assets or API requests)
+
+**Visit journal**:
+The owner-only, filterable list of detailed visits retained for 30 days. It shows technical details, not verified visitor identities.
+_Avoid_: access log, visitor directory
+
+**Estimated visitors / online now**:
+Estimated visitors are distinct IP address and User-Agent pairs with a known IP within the reporting window, based only on detailed visits. Online now uses the same estimate over the last five minutes, not a live presence signal. Calendar dates are UTC.
+_Avoid_: unique people, active sessions, live users
+
+**Daily totals**:
+UTC view and Resume PDF counts, plus separate detailed-visit estimates and breakdowns, kept for 12 calendar months without storing raw IP addresses or User-Agent strings in the totals. Counts from the detailed visits are not added to the anonymous view totals.
+_Avoid_: raw visits, visit journal
 
 **Session**:
 The owner's signed `bg_session` cookie. Its claims are the owner's identity and an expiry, and there is no server-side session store.

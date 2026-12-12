@@ -14,3 +14,11 @@ export * from './DIContainer';
 export * from './db';
 export { type DailyMetric, MetricsRepository } from './db/metrics';
 export { type Project, type ProjectInput, ProjectsRepository } from './project/project.repository';
+export {
+  type VisitGeography,
+  type VisitInput,
+  type VisitsJournalFilter,
+  type VisitsJournalPage,
+  type VisitsOverview,
+  VisitsRepository,
+} from './visits/visits.repository';

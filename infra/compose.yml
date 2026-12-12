@@ -44,6 +44,7 @@ services:
       - ./site.env
     environment:
       NODE_ENV: production
+      VISITS_TRUST_CADDY: "1"
     depends_on:
       postgres:
         condition: service_healthy

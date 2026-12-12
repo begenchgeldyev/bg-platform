@@ -22,9 +22,59 @@ directory on the VPS is root-only. Never put real credentials in Git or logs.
 - `ADMIN_SECRET`: a separate strong random admin password/session signing key.
 - `PORT=8613`
 - `OPENAI_API_KEY=`: optional; the site works without AI access.
+- `VISITS_ENABLED=0`: detailed visit collection is off by default. See the notice
+  requirement below before setting it to `1`.
+- `VISITS_GEOIP_ENABLED=0`: optional external GeoIP, off by default. See the
+  activation checks below before setting it to `1`.
 
 Changing `POSTGRES_PASSWORD` alone does not change an existing database role's
 password. Changing `ADMIN_SECRET` invalidates existing admin sessions.
+
+## Visit collection and privacy
+
+Before setting `VISITS_ENABLED=1` in production, determine the applicable privacy
+requirements and publish a public notice explaining what visit data is collected
+(including IP addresses, User-Agents, visited paths, and sanitized referrers),
+why it is collected, and how long it is retained. The app keeps detailed visits
+for 30 days and non-identifying daily totals for 12 calendar months. Review
+backup retention separately. Production Compose does not enable collection.
+
+If the setting is unset or anything other than `1`, the site does not read visitor
+IP addresses for analytics, write new detailed visits, or run GeoIP lookups.
+Anonymous page and Resume PDF counts, Admin reads, and hourly retention continue.
+To pause detailed collection, unset `VISITS_ENABLED` or set it to `0` and recreate
+the site container.
+
+## Optional GeoIP and privacy
+
+GeoIP requires both `VISITS_ENABLED=1` and `VISITS_GEOIP_ENABLED=1`. For collection
+without sending IP addresses to the provider, enable only `VISITS_ENABLED`.
+No provider credentials are needed.
+
+When enabled, the server sends the visitor's normalized public IP address as
+the final path segment of `GET https://free.freeipapi.com/api/v1/json/{ip}`,
+after storing the visit. It sends no visitor page URL or path, query string,
+referrer, User-Agent, cookies, or request body, and does not follow redirects.
+FreeIPAPI can see the server's egress IP and may log requests, including the
+submitted visitor IP. Only country and city from the response can be stored
+with the visit.
+
+Before enabling in production:
+
+- Review FreeIPAPI's [API reference](https://freeipapi.com/docs/api-reference/get-ip-info),
+  [rate limits](https://freeipapi.com/rate-limit),
+  [caching example](https://freeipapi.com/blog/posts/how-to-use-freeipapi-in-your-rust-project-with-caching),
+  [terms](https://freeipapi.com/terms), and [privacy policy](https://freeipapi.com/privacy).
+  The example shows in-memory caching but does not confirm permission to store
+  returned geography for 30 days or explain how submitted visitor IPs are
+  handled. Confirm both with the provider before activation.
+- Determine the applicable privacy and disclosure requirements. Before sending
+  any IPs, update the public privacy notice to explain the data sent, why it is
+  sent, the provider's possible request logging, and applicable retention.
+- Confirm local retention and backup policies cover this data. Raw PostgreSQL
+  visit rows, including IPs and any returned geography, are pruned on the
+  30-day retention schedule. This does not delete copies in backups or
+  snapshots; review their expiry, access, and restore handling separately.
 
 ## Deployment order
 

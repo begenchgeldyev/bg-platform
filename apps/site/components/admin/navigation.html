@@ -1,0 +1,50 @@
+  <header
+    class="border border-outline-variant/40 bg-surface-container-lowest/90 p-4 md:p-6 mb-8">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="flex min-w-0 items-center gap-3">
+      <div class="w-2.5 h-2.5 bg-outline-variant rounded-full"></div>
+      <div class="space-y-0.5">
+        <div class="font-mono text-xs uppercase tracking-[0.2em] text-on-surface-variant flex flex-wrap items-center gap-x-2">
+          <span>ROOT@BEGENCH_GELDYEV:~$</span>
+          <span class="text-outline-variant font-normal">{{ prompt }}</span>
+        </div>
+        <div class="font-headline font-bold text-lg md:text-xl text-white uppercase tracking-tight">System Administration Console</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <a
+        href="/projects"
+        class="border border-outline-variant/40 hover:border-outline px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant hover:text-white transition-colors cursor-pointer flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-sm" aria-hidden="true">arrow_back</span>
+        <span>View Archive</span>
+      </a>
+      <button
+        id="admin-logout-btn"
+        type="button"
+        class="border border-outline-variant/40 hover:border-error/80 hover:text-error px-3.5 py-1.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant transition-colors cursor-pointer flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-sm" aria-hidden="true">logout</span>
+        <span>Log Out</span>
+      </button>
+    </div>
+    </div>
+    <nav aria-label="Admin sections" class="mt-4 flex gap-5 border-t border-outline-variant/30">
+      {{ links }}
+    </nav>
+  </header>
+  <script>
+    window.logOutAdmin = async () => {
+      try {
+        const response = await fetch('/api/auth/logout', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        if (response.ok) {
+          location.reload();
+          return '';
+        }
+        return (await response.json().catch(() => ({}))).error || 'Failed to log out';
+      } catch {
+        return 'Network error while logging out';
+      }
+    };
+  </script>
