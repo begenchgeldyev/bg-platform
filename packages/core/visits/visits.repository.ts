@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { and, count, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import type { PgTransactionConfig } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 import { visitDailyTotals, visits } from '../db/schema';
 
@@ -98,34 +99,37 @@ const breakdownsByBucket = sql`
   GROUP BY bucket
 `;
 
+type VisitsTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+
 export class VisitsRepository {
   constructor(private readonly db: Db) {}
 
+  private withQueryDeadlines<T>(run: (tx: VisitsTransaction) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('lock_timeout', '2s', true), set_config('statement_timeout', '10s', true)`);
+      return run(tx);
+    }, config);
+  }
+
   async record({ ip, path, referrer, userAgent, language, browser, device }: VisitInput): Promise<number> {
-    const [visit] = await this.db
-      .insert(visits)
-      .values({ ip, path, referrer, source: sourceLabel(referrer), userAgent, language, browser, device })
-      .returning({ id: visits.id });
+    const [visit] = await this.withQueryDeadlines((tx) =>
+      tx
+        .insert(visits)
+        .values({ ip, path, referrer, source: sourceLabel(referrer), userAgent, language, browser, device })
+        .returning({ id: visits.id }),
+    );
     if (!visit) throw new Error('Inserting a visit returned no row');
     return visit.id;
   }
 
   async setGeography(id: number, { country, city }: VisitGeography): Promise<void> {
-    await this.db.update(visits).set({ country, city }).where(eq(visits.id, id));
+    await this.withQueryDeadlines((tx) => tx.update(visits).set({ country, city }).where(eq(visits.id, id)));
   }
 
   async getOverview(now: Date): Promise<VisitsOverview> {
     const today = midnight(utcDate(now));
     const firstBoardDate = daysFrom(today, 1 - RAW_RETENTION_DAYS);
-    const [overview] = await this.db.execute<{
-      today: TrafficCounts;
-      last7Days: TrafficCounts;
-      last30Days: TrafficCounts;
-      onlineNow: number;
-      daily: DailyTraffic[];
-      priorEvidence: boolean;
-      breakdowns: Breakdowns | null;
-    }>(sql`
+    const query = sql`
       WITH scoped_visits AS (
         SELECT 1 AS bucket, visited_at, (visited_at AT TIME ZONE 'UTC')::date AS date,
           ip, user_agent, path, source, language, device
@@ -148,7 +152,20 @@ export class VisitsRepository {
         OR EXISTS (SELECT FROM ${visits} WHERE ${retainedVisits(now)}
           AND ${lt(visits.visitedAt, firstBoardDate)})) AS "priorEvidence"
       FROM scoped_visits
-    `);
+    `;
+    const [overview] = await this.withQueryDeadlines(
+      (tx) =>
+        tx.execute<{
+          today: TrafficCounts;
+          last7Days: TrafficCounts;
+          last30Days: TrafficCounts;
+          onlineNow: number;
+          daily: DailyTraffic[];
+          priorEvidence: boolean;
+          breakdowns: Breakdowns | null;
+        }>(query),
+      { accessMode: 'read only' },
+    );
     if (!overview) throw new Error('Visit overview returned no row');
 
     const { daily, priorEvidence, breakdowns, ...counts } = overview;
@@ -168,7 +185,7 @@ export class VisitsRepository {
       filter.path === undefined ? undefined : eq(visits.path, filter.path),
     );
 
-    return this.db.transaction(
+    return this.withQueryDeadlines(
       async (tx) => {
         const [summary] = await tx.select({ total: count() }).from(visits).where(where);
         const total = summary?.total ?? 0;
@@ -202,7 +219,7 @@ export class VisitsRepository {
 
   async rollupAndPrune(now: Date): Promise<void> {
     const expired = lt(visits.visitedAt, daysFrom(now, -RAW_RETENTION_DAYS));
-    await this.db.transaction(
+    await this.withQueryDeadlines(
       async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('bg.core.visits.rollup', 0))`);
         await tx.execute(sql`

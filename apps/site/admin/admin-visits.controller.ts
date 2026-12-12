@@ -1,7 +1,7 @@
-import { isIP } from 'node:net';
 import type { ProjectAccessResolver, VisitsJournalFilter, VisitsRepository } from '@bg/core';
 import { readJsonWithin, refuseCrossSite } from '../http/requests';
 import { renderComponentTemplate } from '../site';
+import { normalizeIp } from '../visits/routable-ip';
 import { renderAdminAccess, renderAdminHeader, renderAdminPage } from './admin-page';
 import { renderJournal, renderOverview } from './visits-view';
 
@@ -29,8 +29,9 @@ function validated(value: unknown): VisitsJournalFilter | Response {
       }
       filter[key] = val;
     } else if (key === 'ip') {
-      if (typeof val !== 'string' || !isIP(val) || val.includes('%')) return invalid('Enter a valid IP address.', key);
-      filter.ip = val;
+      const ip = typeof val === 'string' ? normalizeIp(val) : null;
+      if (ip === null) return invalid('Enter a valid IP address.', key);
+      filter.ip = ip;
     } else if (key === 'path') {
       if (
         typeof val !== 'string' ||

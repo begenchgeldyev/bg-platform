@@ -27,13 +27,14 @@ export function registerVisitRecorder(
 
 export const container = new Container();
 export const trustCaddy = process.env.VISITS_TRUST_CADDY === '1';
+export const visitsEnabled = process.env.VISITS_ENABLED === '1';
 
 container.registerFactory(ProjectsRepository, () => {
   return new ProjectsRepository(db);
 });
 
 container.registerFactory(VisitsRepository, () => new VisitsRepository(db));
-registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
+if (visitsEnabled) registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
 
 container.registerFactory(ProjectController, (c) => {
   return new ProjectController(c.resolve(ProjectsRepository), projectAccess);

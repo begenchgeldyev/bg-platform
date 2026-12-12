@@ -22,16 +22,32 @@ directory on the VPS is root-only. Never put real credentials in Git or logs.
 - `ADMIN_SECRET`: a separate strong random admin password/session signing key.
 - `PORT=8613`
 - `OPENAI_API_KEY=`: optional; the site works without AI access.
+- `VISITS_ENABLED=0`: new visit collection is off by default. See the notice
+  requirement below before setting it to `1`.
 - `VISITS_GEOIP_ENABLED=0`: optional external GeoIP, off by default. See the
   activation checks below before setting it to `1`.
 
 Changing `POSTGRES_PASSWORD` alone does not change an existing database role's
 password. Changing `ADMIN_SECRET` invalidates existing admin sessions.
 
+## Visit collection and privacy
+
+Before setting `VISITS_ENABLED=1` in production, determine the applicable privacy
+requirements and publish a public notice explaining what visit data is collected
+(including IP addresses, User-Agents, visited paths, and sanitized referrers),
+why it is collected, and how long it is retained. The app keeps detailed visits
+for 30 days and non-identifying daily totals for 12 calendar months. Review
+backup retention separately. Production Compose does not enable collection.
+
+If the setting is unset or anything other than `1`, the site does not read visitor
+IP addresses for analytics, write new visits, or run GeoIP lookups. Admin Visits
+can still read retained records, and hourly rollup and pruning continue. To pause
+collection, remove `VISITS_ENABLED` or set it to `0` and recreate the site container.
+
 ## Optional GeoIP and privacy
 
-Only `VISITS_GEOIP_ENABLED=1` enables GeoIP. If unset or set to any other value,
-the site records eligible visits without sending IP addresses to the provider.
+GeoIP requires both `VISITS_ENABLED=1` and `VISITS_GEOIP_ENABLED=1`. For collection
+without sending IP addresses to the provider, enable only `VISITS_ENABLED`.
 No provider credentials are needed.
 
 When enabled, the server sends the visitor's normalized public IP address as

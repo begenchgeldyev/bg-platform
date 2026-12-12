@@ -71,6 +71,30 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     return client`SELECT date::text, views, visitors FROM visit_daily_totals ORDER BY date`;
   }
 
+  async function withLockProbe(run: (probe: VisitsRepository) => Promise<void>) {
+    const probeClient = new SQL({ url: disposableDatabaseUrl(databaseUrl ?? ''), max: 1 });
+    try {
+      await probeClient`SET statement_timeout = '4s'`;
+      await run(new VisitsRepository(drizzle(probeClient)));
+      expect(await probeClient`SHOW statement_timeout`).toEqual([{ statement_timeout: '4s' }]);
+    } finally {
+      await probeClient.close();
+    }
+  }
+
+  test('cancels a blocked record without inserting it and can write after the lock is released', async () => {
+    await withLockProbe(async (probe) => {
+      await client.begin(async (locker) => {
+        await locker`LOCK TABLE visits IN SHARE MODE`;
+        await expect(probe.record(exampleVisit)).rejects.toMatchObject({ cause: { errno: '55P03' } });
+        expect(await rawIds()).toEqual([]);
+      });
+
+      const id = await probe.record(exampleVisit);
+      expect(await rawIds()).toEqual([id]);
+    });
+  });
+
   test('records an address and server ingestion time, then enriches the same record', async () => {
     const input: VisitInput = {
       ...exampleVisit,
@@ -276,6 +300,26 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     await repository.rollupAndPrune(now);
     expect(await dailyCounts()).toEqual([{ date: '2026-03-01', views: 2, visitors: 1 }]);
     expect(await rawIds()).toEqual([retained]);
+  });
+
+  test('cancels maintenance waiting to prune daily totals, rolls back, and succeeds on retry', async () => {
+    await visit('2025-03-30T00:00:00.000Z');
+    await repository.rollupAndPrune(new Date('2025-05-01T00:00:00.000Z'));
+    const expired = await visit('2026-03-01T03:00:00.000Z');
+    const retained = await visit('2026-03-01T15:00:00.000Z');
+
+    await withLockProbe(async (probe) => {
+      await client.begin(async (locker) => {
+        await locker`SELECT date FROM visit_daily_totals WHERE date = '2025-03-30' FOR UPDATE`;
+        await expect(probe.rollupAndPrune(now)).rejects.toMatchObject({ cause: { errno: '55P03' } });
+        expect(await rawIds()).toEqual([expired, retained]);
+        expect(await dailyCounts()).toEqual([{ date: '2025-03-30', views: 1, visitors: 1 }]);
+      });
+
+      await probe.rollupAndPrune(now);
+      expect(await rawIds()).toEqual([retained]);
+      expect(await dailyCounts()).toEqual([{ date: '2026-03-01', views: 2, visitors: 1 }]);
+    });
   });
 
   test('expires daily totals after 12 UTC calendar months with leap-day clamping', async () => {

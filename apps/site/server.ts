@@ -3,7 +3,7 @@ import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
 import { MetricsController } from './admin/metrics.controller';
-import { container, trustCaddy } from './app-container';
+import { container, trustCaddy, visitsEnabled } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
 import { getClientBundle, serveClientBundle } from './client-bundle';
@@ -85,7 +85,7 @@ Bun.serve({
   fetch: createSiteFetch({
     projects: () => container.resolve(ProjectController),
     askChatBundle,
-    visitRecorder: container.resolve(VisitRecorder),
+    visitRecorder: visitsEnabled ? container.resolve(VisitRecorder) : undefined,
     trustCaddy,
     recordPdf: (req, response) => container.resolve(MetricsController).recordPdf(req, response),
   }),

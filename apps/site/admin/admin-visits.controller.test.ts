@@ -106,6 +106,12 @@ describe('Admin Visits', () => {
     expect(calls).toEqual(['access', filter]);
   });
 
+  test('mapped IPv6 filters match the canonical stored IPv4', async () => {
+    const { controller, calls } = fixture();
+    await privateBody(await controller.journal(post('{"ip":"::ffff:192.0.2.7"}')), 200);
+    expect(calls).toEqual(['access', { ip: '192.0.2.7' }]);
+  });
+
   test('rejects invalid filters, bodies and origins before reading visits', async () => {
     const { controller, calls } = fixture();
     for (const request of [

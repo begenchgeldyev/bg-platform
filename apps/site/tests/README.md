@@ -80,13 +80,19 @@ the real running animation, not substituted text or slowed production timers.
 # Visitor analytics checks
 
 Run the focused Bun tests from the repository root. They probe completed public
-responses (including `304`), proxy trust, nonblocking writes, maintenance scheduling,
-GeoIP with stubbed fetch, and the Admin access and journal contract without calling
-the GeoIP provider:
+responses (including `304`), disabled collection without IP extraction, proxy
+trust, nonblocking writes, maintenance scheduling, GeoIP with stubbed fetch,
+and the Admin access and journal contract without calling the GeoIP provider:
 
 ```sh
-bun test apps/site/site-fetch.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
+bun test apps/site/site-fetch.test.ts apps/site/app-container.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
 ```
+
+New capture is off by default, including in local preview. To exercise recording
+manually, run a separate local site against a migrated disposable database with
+`VISITS_ENABLED=1`, `VISITS_GEOIP_ENABLED=0`, and `VISITS_TRUST_CADDY` unset for
+direct access. Use synthetic requests; do not enable recording against the shared
+preview database.
 
 The SQL integration test applies committed migrations and truncates both visit
 tables between cases. Run it only against disposable PostgreSQL, never preview's

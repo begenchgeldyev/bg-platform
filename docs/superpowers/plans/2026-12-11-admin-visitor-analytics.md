@@ -14,6 +14,7 @@
 
 - Keep Projects at `/admin`; introduce `/admin/visits`. Admin remains owner-only, English, `no-store`, `noindex`, and without page transitions.
 - Keep detailed records for 30 days and non-identifying daily totals for 12 calendar months. No backfill, visitor accounts, tracking cookie, or browser beacon.
+- Enable new collection only with `VISITS_ENABLED=1` in any mode; publish the public notice before enabling it in production. Paused collection skips visitor IP extraction and GeoIP but keeps Admin reads and retention maintenance.
 - Eligible public HTML GETs returning `200` or `304` count, including speculative loads; signed owner traffic and obvious bots do not. The metric is a server-observed page load, not proof of attention.
 - Only a server-side GeoIP lookup may disclose the visitor IP to a third party. No paid provider, public analytics, SSH or Pantheon access, or new analytics credential in v1. A future Pantheon reader can use the same read model without direct DB access.
 - All dates in the board use UTC. Summary windows are today so far and the current UTC date plus the preceding 6 or 29 dates; online now uses a rolling five minutes. Chart and breakdowns cover the 30-date window; journal filters never change the overview.
@@ -47,21 +48,21 @@
 
 ### Task 2: Observe public requests and schedule maintenance
 
-**Files:** Modify `apps/site/server.ts`, `apps/site/app-container.ts`, `infra/Caddyfile`; create `apps/site/site-fetch.ts`, `apps/site/site-fetch.test.ts`, `apps/site/visits/visit-recorder.ts`, `apps/site/visits/visit-recorder.test.ts`, `apps/site/visits/visit-maintenance.ts` and its test.
+**Files:** Modify `apps/site/server.ts`, `apps/site/app-container.ts`, `infra/compose.yml`; create `apps/site/site-fetch.ts`, `apps/site/site-fetch.test.ts`, `apps/site/visits/visit-recorder.ts`, `apps/site/visits/visit-recorder.test.ts`, `apps/site/visits/visit-maintenance.ts` and its test.
 
 **Consumes:** `VisitsRepository` write methods, `sessionEmail(req)` from the public core entry point, existing `resolveLang(req)` and existing public SSR handlers. **Produces:** `createSiteFetch(deps)` preserving fallback dispatch; `VisitRecorder.observe(req: Request, response: Response, peerIp: string | null): void`; `startVisitMaintenance(repository, hooks?): () => void`. Recorder accepts an optional `(ip: string) => Promise<VisitGeography | null>` for Task 3; omit it in this task.
 
 - [ ] **Red:** Assert that the public dispatcher passes eligible static and Project responses to the recorder once and returns the original response, including a real production-mode static `304`. Assert skips for `/cv` redirects, Admin, API HTML fragments, static, health, HEAD, hidden/unknown paths, bots and signed owner sessions. Test an unresolved/throwing writer cannot change the HTTP result, and a pending maintenance run does not overlap another tick. Use controllable dependencies instead of real network or wall-clock sleeps.
 - [ ] **Verify red:** `bun test apps/site/site-fetch.test.ts apps/site/visits/visit-recorder.test.ts apps/site/visits/visit-maintenance.test.ts` fails for absent behavior.
 - [ ] **Implement:** Keep the existing Bun exact routes and extract only its fallback for a testable dispatch seam. Invoke the recorder only in the two public SSR branches after routing. Snapshot and validate metadata before detaching work; cap header/path lengths, strip URL credentials/query/fragment and reject non-HTTP(S) referrers. Use a bounded write backlog, catch write/clock/provider errors without exposing raw metadata in logs, and start non-overlapping maintenance once at boot and hourly. Availability wins if the backlog is full; do not report dropped loads as counted.
-- [ ] **Implement proxy boundary:** Have Caddy overwrite a dedicated upstream visitor-IP header with its verified direct peer on both proxy routes. Trust it only in the documented production topology where Bun is not published and Caddy is the only ingress. In local/direct mode use the socket peer, ignore forwarded headers, and treat missing or invalid values as null. Keep existing rate-limit behavior unchanged. Test spoofed headers in local mode, multi-value/invalid proxy input, and valid IPv4/IPv6. Check actual Caddy forwarding in an isolated local stack if that runtime is available.
+- [ ] **Implement proxy boundary:** Keep the Caddyfile unchanged. With no trusted upstream proxies configured, Caddy's default handling replaces client-supplied `X-Forwarded-For` with the socket peer on both proxy routes, as verified in an isolated Caddy stack. Trust only a single valid XFF address and only in the documented production topology where Bun is not published and Caddy is the sole ingress. Missing, invalid, or multi-value XFF produces a null visit IP. When serving directly, use the socket peer and ignore all forwarded headers. Keep existing rate-limit behavior unchanged. Test spoofed headers in local mode, multi-value/invalid proxy input, and valid IPv4/IPv6.
 - [ ] **Verify green:** Re-run focused tests plus `bun test apps/site/site.test.ts apps/site/project/project.controller.test.ts`. Existing route, cache and motion assertions remain unchanged.
 
 ### Task 3: Add optional external GeoIP enrichment
 
 **Files:** Create `apps/site/visits/geo-ip.ts` and `geo-ip.test.ts`; modify `apps/site/app-container.ts` after Task 2, `infra/site.env.example`, and `infra/DEPLOYMENT.md`.
 
-**Produces:** `createGeoIpLookup(deps?): (ip: string) => Promise<VisitGeography | null>`. Wire it only for `VISITS_GEOIP_ENABLED=1`; default off. After a successful raw insert, enrich only the stored record and never await enrichment in the public handler.
+**Produces:** `createGeoIpLookup(deps?): (ip: string) => Promise<VisitGeography | null>`. Wire it only when both `VISITS_ENABLED=1` and `VISITS_GEOIP_ENABLED=1`; default off. After a successful raw insert, enrich only the stored record and never await enrichment in the public handler.
 
 - [ ] **Red:** With injected `fetch` and time, assert no calls for disabled mode, malformed addresses, or private/reserved/non-routable IPv4 and IPv6 (including IPv4-mapped addresses). Assert concurrent same-IP calls share one fetch; success, missing city, timeout, malformed JSON, negative cache, quota and `429` cooldown all have bounded effects. In recorder tests verify enrichment errors still preserve the inserted visit.
 - [ ] **Verify red:** `bun test apps/site/visits/geo-ip.test.ts apps/site/visits/visit-recorder.test.ts` fails for missing behavior.

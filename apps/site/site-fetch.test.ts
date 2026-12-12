@@ -9,7 +9,7 @@ const request = (path: string, init?: RequestInit) => new Request(`https://portf
 const html = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Example': 'kept' } });
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function fixture(visitRecorder: Pick<VisitRecorder, 'observe'>, trustCaddy = false) {
+function fixture(visitRecorder?: Pick<VisitRecorder, 'observe'>, trustCaddy = false) {
   const project = html('<!doctype html><title>Project</title>');
   const hidden = new Response('Not Found', { status: 404 });
   const calls: Array<[string, number]> = [];
@@ -35,6 +35,34 @@ function fixture(visitRecorder: Pick<VisitRecorder, 'observe'>, trustCaddy = fal
 function recorderFor(record: (input: VisitInput) => Promise<number>) {
   return new VisitRecorder({ record, setGeography: async () => {} });
 }
+
+test.each([false, true])('serves pages without reading visitor IP when collection is paused (trustCaddy=%s)', async (trustCaddy) => {
+  const { fetch, project } = fixture(undefined, trustCaddy);
+  let peerReads = 0;
+  let forwardedReads = 0;
+  const server = {
+    requestIP() {
+      peerReads++;
+      return { address: peer };
+    },
+  };
+  function withForwardedIp(path: string) {
+    const req = request(path, { headers: { 'X-Forwarded-For': '203.0.113.1' } });
+    const get = req.headers.get.bind(req.headers);
+    req.headers.get = (name) => {
+      if (name.toLowerCase() === 'x-forwarded-for') forwardedReads++;
+      return get(name);
+    };
+    return req;
+  }
+
+  const resume = await fetch(withForwardedIp('/resume'), server);
+  expect(resume.status).toBe(200);
+  expect(await resume.text()).toContain('<!DOCTYPE html>');
+  expect(await fetch(withForwardedIp('/projects/42'), server)).toBe(project);
+  expect(peerReads).toBe(0);
+  expect(forwardedReads).toBe(0);
+});
 
 test('observes the untouched public SSR response once for a static page, revalidation and Project detail', async () => {
   const previous = process.env.NODE_ENV;
