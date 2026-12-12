@@ -13,7 +13,6 @@ function project(overrides: Partial<Project> = {}): Project {
     githubUrl: null,
     liveUrl: null,
     isHidden: false,
-    icon: null,
     tags: [],
     createdAt: new Date('2026-01-01T00:00:00Z'),
     updatedAt: new Date('2026-01-01T00:00:00Z'),
@@ -147,7 +146,8 @@ describe('AdminController', () => {
     expect(html).toContain('data-admin-app');
     expect(html).toContain('Visible Project');
     expect(html).toContain('Hidden Secret');
-    expect(html).toContain('rocket_launch');
+    expect(html).not.toContain('admin-icon-grid');
+    expect(html).not.toContain('admin-icons-data');
   });
 
   test('escapes project data embedded in the page', async () => {

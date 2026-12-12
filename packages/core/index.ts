@@ -12,4 +12,5 @@ export { createPolicySource, getPolicies, getSubjectAttributes, type PolicySourc
 export * from './auth/session';
 export * from './DIContainer';
 export * from './db';
+export { type DailyMetric, MetricsRepository } from './db/metrics';
 export { type Project, type ProjectInput, ProjectsRepository } from './project/project.repository';

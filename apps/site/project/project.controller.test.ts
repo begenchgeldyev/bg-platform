@@ -11,7 +11,6 @@ function project(overrides: Partial<Project> = {}): Project {
     content: null,
     image: null,
     isHidden: false,
-    icon: null,
     tags: [],
     githubUrl: null,
     liveUrl: null,
@@ -374,7 +373,6 @@ describe('ProjectController writes', () => {
         content: null,
         image: null,
         isHidden: false,
-        icon: null,
         tags: ['Go'],
         githubUrl: null,
         liveUrl: null,
@@ -393,7 +391,7 @@ describe('ProjectController writes', () => {
   });
 
   test('PATCH changes only the fields it receives', async () => {
-    const { controller: subject, repository } = controller({ projects: [project({ icon: 'database', tags: ['Go'] })], canEdit: true });
+    const { controller: subject, repository } = controller({ projects: [project({ tags: ['Go'] })], canEdit: true });
     const response = await subject.patch(
       jsonWrite(
         { name: 'Telegram Bot v2', description: 'A bot', image: '', content: '<p>Body</p>', isHidden: false },
@@ -415,7 +413,6 @@ describe('ProjectController writes', () => {
     });
     const persisted = await repository.findById(1);
     expect(persisted?.name).toBe('Telegram Bot v2');
-    expect(persisted?.icon).toBe('database');
     expect(persisted?.tags).toEqual(['Go']);
   });
 
@@ -679,10 +676,10 @@ describe('project cards', () => {
 
   test('missing or unsafe image URLs keep a useful fallback, never an empty or executable image', async () => {
     for (const image of [null, '', '  ', 'javascript:alert(1)', 'data:image/svg+xml,<svg onload="evil"/>']) {
-      const subject = controller({ projects: [project({ image, icon: 'database' })] });
+      const subject = controller({ projects: [project({ image })] });
       const html = await (await subject.controller.get(hxList())).text();
       expect(html).toContain('project-cover-fallback');
-      expect(html).toContain('database');
+      expect(html).not.toContain('material-symbols-outlined');
       expect(html).not.toContain('<img');
       expect(html).toContain('No short description provided.');
     }
@@ -715,16 +712,12 @@ describe('project cards', () => {
     expect(owner).toContain('id="project-upload-trigger"');
   });
 
-  test('cards use the tags field and the chosen icon', async () => {
+  test('cards show tags without a project icon', async () => {
     const { controller: subject } = controller({
-      projects: [project({ id: 1, name: 'Tool', tags: ['Go'], icon: 'database' })],
+      projects: [project({ id: 1, name: 'Tool', tags: ['Go'] })],
     });
     const html = await (await subject.get(hxList())).text();
     expect(html).toContain('>Go<');
-    expect(html).toContain('database');
-
-    const automatic = controller({ projects: [project({ id: 2, name: 'Telegram Bot', icon: null, tags: [] })] });
-    const botHtml = await (await automatic.controller.get(hxList())).text();
-    expect(botHtml).toContain('smart_toy');
+    expect(html).not.toContain('material-symbols-outlined');
   });
 });

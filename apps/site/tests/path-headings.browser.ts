@@ -17,7 +17,6 @@ const projects: Project[] = [ordinaryName, 'X'.repeat(120)].map((name, index) =>
   githubUrl: null,
   liveUrl: null,
   isHidden: false,
-  icon: 'database',
   tags: ['Bun'],
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),

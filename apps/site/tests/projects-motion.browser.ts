@@ -32,7 +32,6 @@ function fixtureProject(id: number, name: string, base: string, content: string 
     githubUrl: null,
     liveUrl: null,
     isHidden: false,
-    icon: 'terminal',
     tags: [],
     createdAt: new Date('2026-01-01T00:00:00Z'),
     updatedAt: new Date('2026-01-01T00:00:00Z'),

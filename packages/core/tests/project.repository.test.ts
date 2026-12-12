@@ -7,7 +7,6 @@ const input: ProjectInput = {
   content: '<p>Existing body links stay unchanged.</p>',
   image: null,
   isHidden: false,
-  icon: null,
   tags: [],
   githubUrl: 'https://github.com/owner/repository',
   liveUrl: 'https://example.com/',

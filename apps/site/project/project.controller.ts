@@ -2,8 +2,8 @@ import { Injectable, type Project, type ProjectAccessResolver, type ProjectsRepo
 import { errorResponse, readJsonWithin, refuseCrossSite, refuseNonJson } from '../http/requests';
 import { type Lang, resolveLang, t } from '../i18n';
 import { renderComponentTemplate, renderDynamicPage } from '../site';
+import { BRIEF_CLASSES } from './brief';
 import { type ProjectArt, projectArt } from './project-art';
-import { projectIcon } from './project-icons';
 import { PROJECT_LIMITS, parseNewProject, parseProjectChanges } from './project-input';
 import { parseProjectUrl } from './project-links';
 
@@ -92,7 +92,6 @@ async function renderProjectCard(project: Project, lang: Lang) {
     description,
     hiddenBadge,
     visibilityDescription: project.isHidden ? `aria-describedby="project-visibility-${project.id}"` : '',
-    icon: escapeHtml(projectIcon(project)),
     name,
     pictureHtml,
     projectId: String(project.id),
@@ -137,7 +136,7 @@ async function renderProjectEditorScript(project: Project) {
 async function renderProjectPage(req: Request, project: Project, canEdit: boolean) {
   const lang = resolveLang(req);
   const description = project.description?.trim() || t(lang, 'projectNoDescription');
-  const image = project.image?.trim();
+  const image = project.image?.trim() ?? null;
   const adminControls = canEdit
     ? `<div class="space-y-3 border border-primary-container/30 bg-primary-container/5 p-4">
         <div class="font-mono text-[11px] uppercase tracking-[0.18em] text-primary-container">[ADMIN]</div>
@@ -196,6 +195,7 @@ async function renderProjectPage(req: Request, project: Project, canEdit: boolea
     projectSidebarHtml,
     projectHasSidebar: hasSidebar ? 'lg:grid-cols-12' : '',
     projectContentColumns: hasSidebar ? 'lg:col-span-8' : '',
+    briefClasses: BRIEF_CLASSES,
     content: await renderContentHtml(project.content),
     description: escapeHtml(description),
     editor: canEdit ? `${await renderProjectEditor()}${await renderProjectEditorScript(project)}` : '',

@@ -16,9 +16,9 @@ Client → Caddy (SSL termination) → Bun server (port 8613)
 
 The single Bun server (`apps/site/server.ts`) handles everything:
 
-1. **API routes** — defined in `Bun.serve({ routes })` with the `/api` prefix applied by `withPrefix()`: `/api/version`, `/api/title`, `/api/projects` (GET, POST), `/api/contributions` (GET), `/api/ask`, `/api/lang`, `/api/auth/login`, `/api/auth/logout`. `/api/projects/:id` PATCH is matched in the `fetch` fallback.
+1. **API routes** — defined in `Bun.serve({ routes })` with the `/api` prefix applied by `withPrefix()`: `/api/version`, `/api/title`, `/api/projects` (GET, POST), `/api/contributions` (GET), `/api/views` (POST), `/api/ask`, `/api/lang`, `/api/auth/login`, `/api/auth/logout`. `/api/projects/:id` PATCH is matched in the `fetch` fallback.
 2. **Static assets** (`/public/*`) — served from `apps/site/public/` via `servePublicAsset()`. `/assets/ask-chat.js` is the in-memory client bundle built at startup.
-3. **HTML pages** (everything else) — dispatched to `renderPage()` in `apps/site/site.ts`, except `/admin`, which `AdminController` renders.
+3. **HTML pages** (everything else) — dispatched to `renderPage()` in `apps/site/site.ts`, except `/admin` and `/admin/metrics`, which have dedicated controllers.
 
 Cross-site and non-JSON guards are shared in `apps/site/http/requests.ts`; per-IP rate limiting is in `apps/site/http/rate-limit.ts`.
 
@@ -27,6 +27,16 @@ Cross-site and non-JSON guards are shared in `apps/site/http/requests.ts`; per-I
 `POST /api/auth/login` takes `{ secret }`, compares it to `ADMIN_SECRET`, and sets a signed `bg_session` cookie: HttpOnly, SameSite=Lax, 30 days, Secure in production. `ADMIN_SECRET` is both the password and the session signing key, so it must be long and random; changing it logs every session out. Login is rate-limited to 5 attempts per 15 minutes per IP; `POST /api/auth/logout` clears the cookie. Both require JSON. Session code is in `packages/core/auth/session.ts`; the endpoints are in `apps/site/auth/auth.controller.ts`.
 
 `/admin` (`apps/site/admin/admin.controller.ts`, templates in `apps/site/components/admin/`) is English-only, sent with `no-store` and `noindex`, and shows a login form, an "account can't edit" note, or the editor.
+
+The Full Brief preview renders the current HTML draft in a sandboxed iframe using the public Project styles. The preview disables links, scripts, form submissions and remote images. Switching views leaves the draft unchanged.
+
+## Site metrics
+
+`/admin/metrics` requires a signed Owner session and the `read` action on `metrics`. It uses the Admin layout and cache policy. The report covers 7 or 30 UTC days including today. Collection begins with deployment.
+
+Public documents post the path to `/api/views` once they become visible. Restoring a visible page from the back-forward cache counts again. Prerendering alone records no view. The endpoint accepts JSON, limits requests per IP in memory, and counts only known paths and existing public Projects. Resume PDF requests are counted separately on the server, including the legacy file alias. They can include views in a PDF reader. HEAD, speculative prefetch and subsequent byte ranges are excluded.
+
+The `daily_metrics` table stores a UTC date, path and count. It contains no visitor identifiers, query strings or referrers. Counts represent activity and can include repeat visits and automated requests.
 
 ## SSR
 
@@ -78,7 +88,7 @@ Policies and user roles are stored in the database (`packages/core/db/schema.ts`
 
 Drizzle ORM with PostgreSQL. Schema: `projects`, `users` (role enum: owner/editor/viewer), `policies` (effect enum: allow/deny).
 
-Portfolio projects live in the `projects` table and are listed on `/projects`; seed them from `packages/core/db/seed.ts`. Each project has an `icon` (null means Automatic, otherwise one of `PROJECT_ICONS` in `apps/site/project/project-icons.ts`) and `tags` (text[]), both edited on `/admin`, where input limits live in `apps/site/project/project-input.ts`. Hidden projects are owner-only: they are left out of the list and the JSON for visitors, and their page returns 404. The seed inserts each project whose name is not in the table yet, so renaming a seeded project in the admin editor makes the next seed run add it again; it also re-inserts the `owner-full-access` policy if it is missing. The deploy applies committed migrations with the new image before it replaces the site container, and it never seeds; to seed production, run `docker compose -f infra/compose.yml exec -T site bun /usr/src/app/packages/core/db/seed.ts` on the VPS. To apply a migration by hand, run `docker compose -f infra/compose.yml run --rm --no-deps -w /usr/src/app/packages/core site bun run db:migrate`.
+Portfolio projects live in the `projects` table and are listed on `/projects`; seed them from `packages/core/db/seed.ts`. Project cards use the uploaded cover image or a plain grid when the image is unavailable. The Owner edits images and tags in `/admin`. Input limits live in `apps/site/project/project-input.ts`. Hidden projects are owner-only: they are left out of the list and the JSON for visitors, and their page returns 404. The seed inserts each project whose name is not in the table yet, so renaming a seeded project in the admin editor makes the next seed run add it again; it also re-inserts the `owner-full-access` policy if it is missing. The deploy applies committed migrations with the new image before it replaces the site container, and it never seeds; to seed production, run `docker compose -f infra/compose.yml exec -T site bun /usr/src/app/packages/core/db/seed.ts` on the VPS. To apply a migration by hand, run `docker compose -f infra/compose.yml run --rm --no-deps -w /usr/src/app/packages/core site bun run db:migrate`.
 
 ## Infrastructure
 

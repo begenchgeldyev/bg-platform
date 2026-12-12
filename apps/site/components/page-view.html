@@ -1,0 +1,27 @@
+<script>
+  (() => {
+    function recordView() {
+      if (document.visibilityState !== 'visible' || document.prerendering) return;
+      document.removeEventListener('visibilitychange', recordView);
+      document.removeEventListener('prerenderingchange', recordView);
+      fetch('/api/views', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(location.pathname),
+        priority: 'low',
+        credentials: 'omit',
+        keepalive: true,
+        referrerPolicy: 'no-referrer',
+      }).catch(() => {});
+    }
+    function trackActivation() {
+      document.addEventListener('visibilitychange', recordView);
+      document.addEventListener('prerenderingchange', recordView);
+      recordView();
+    }
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) trackActivation();
+    });
+    trackActivation();
+  })();
+</script>

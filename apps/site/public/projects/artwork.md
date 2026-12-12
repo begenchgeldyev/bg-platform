@@ -14,7 +14,7 @@ The gallery card renders `<picture>` with AVIF, then WebP, then the PNG as the
 The detail page uses the same set at `sizes="(max-width: 767px) 100vw, 768px"` and
 loads eagerly with `fetchpriority="high"`. Card sources stay deferred in
 `data-srcset` until the IntersectionObserver in the gallery activates them; on a
-decode error every `<source>` is dropped so the PNG (or the icon placeholder)
+decode error every `<source>` is dropped so the PNG (or the grid placeholder)
 takes over. No prototype artwork is included here.
 
 Regenerate after replacing the source artwork. Every derivative is resampled from the

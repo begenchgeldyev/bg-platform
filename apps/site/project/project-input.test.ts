@@ -15,7 +15,6 @@ describe('parseNewProject', () => {
         content: null,
         image: null,
         isHidden: false,
-        icon: null,
         tags: [],
         githubUrl: null,
         liveUrl: null,
@@ -65,14 +64,9 @@ describe('tags', () => {
   });
 });
 
-describe('icon', () => {
-  test('keeps a known icon', () => {
-    expect(parseProjectChanges({ icon: 'database' })).toEqual({ ok: true, value: { icon: 'database' } });
-  });
-
-  test('refuses an unknown icon', () => {
-    expect(parseProjectChanges({ icon: 'rocket' })).toEqual({ ok: false, error: 'unknown icon' });
-  });
+test('legacy icon values are ignored and cannot be updated', () => {
+  expect(parseProjectChanges({ icon: 'database' })).toEqual({ ok: false, error: 'nothing to update' });
+  expect(parseProjectChanges({ icon: 'database', name: 'Demo' })).toEqual({ ok: true, value: { name: 'Demo' } });
 });
 
 describe('image', () => {

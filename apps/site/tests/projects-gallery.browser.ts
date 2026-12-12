@@ -141,7 +141,7 @@ async function loadingRegressions() {
         });
       await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[data-project-cover]')?.dataset.loaded === 'true');
       const transparent = await state();
-      assert.equal(transparent.fallbackOnTop, false, 'loaded transparent uploads must not expose the icon beneath');
+      assert.equal(transparent.fallbackOnTop, false, 'loaded transparent uploads must not expose the grid beneath');
       assert.equal(transparent.background, 'rgb(17, 28, 40)');
       assert.equal(transparent.height, pending.height);
       await page.screenshot({ path: `${output}/loading-transparent-matte.png` });

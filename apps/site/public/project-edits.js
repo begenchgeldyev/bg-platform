@@ -54,7 +54,7 @@ window.createProjectEdits = function createProjectEdits({ project, limits }) {
       (id === undefined || value.id === id) &&
       typeof value.name === 'string' &&
       value.name.trim().length > 0 &&
-      ['description', 'content', 'image', 'icon'].every((key) => value[key] === null || typeof value[key] === 'string') &&
+      ['description', 'content', 'image'].every((key) => value[key] === null || typeof value[key] === 'string') &&
       typeof value.isHidden === 'boolean' &&
       Array.isArray(value.tags) &&
       value.tags.every((tag) => typeof tag === 'string')

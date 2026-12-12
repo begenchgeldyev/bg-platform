@@ -13,6 +13,7 @@ type LayoutConfig = {
   selectionTextClass?: string;
   headerTerminal?: 'decorative' | 'panel';
   pageTransitions?: boolean;
+  trackViews?: boolean;
   htmx?: boolean;
 };
 
@@ -36,6 +37,7 @@ const DYNAMIC_PAGE_CONFIGS: Record<DynamicPage['page'], Omit<LayoutConfig, 'titl
     brandIsLink: true,
     headerTerminal: 'decorative',
     pageTransitions: false,
+    trackViews: false,
   },
 };
 
@@ -216,9 +218,9 @@ async function renderHeader(config: LayoutConfig, lang: Lang) {
     terminal = '<span class="material-symbols-outlined hidden sm:inline-block cursor-default" aria-hidden="true">terminal</span>';
   } else if (config.headerTerminal === 'panel') {
     const label = t(lang, 'terminalToggleLabel');
-    terminal = `<button type="button" data-terminal-launcher aria-controls="terminal-wrap" aria-expanded="false" aria-label="${label}" title="${label}" class="h-11 w-11 cursor-pointer text-on-surface-variant hover:text-primary-container" hidden>
+    terminal = `<span class="h-11 w-11 shrink-0"><button type="button" data-terminal-launcher aria-controls="terminal-wrap" aria-expanded="false" aria-label="${label}" title="${label}" class="h-11 w-11 cursor-pointer text-on-surface-variant hover:text-primary-container" hidden>
       <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
-    </button>`;
+    </button></span>`;
   }
 
   const langButtons = (['en', 'ru'] as const)
@@ -295,6 +297,7 @@ async function renderLayout(config: LayoutConfig, content: string, lang: Lang) {
     lang,
     pageTransitions: config.pageTransitions === false ? '' : await renderComponentTemplate('page-transitions.html'),
     selectionTextClass,
+    pageView: config.trackViews === false ? '' : await renderComponentTemplate('page-view.html'),
     sharedHead: await renderSharedHead(config),
     terminalPanel: config.headerTerminal === 'panel' ? await renderTerminalPanel(lang) : '',
     title: config.title[lang]
