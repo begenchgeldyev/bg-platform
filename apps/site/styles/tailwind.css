@@ -13,13 +13,10 @@
 .hero-portrait {
   width: clamp(48px, 14vw, 64px);
   flex: none;
-}
-
-/* The sprite stacks the open frame above the blink frame. */
-.hero-portrait img {
   aspect-ratio: 1;
-  object-fit: cover;
-  object-position: top;
+  /* Clip after sizing the sprite: border-radius can round the two frames differently at fractional sizes. */
+  background: url("/public/hero-portrait.png") top / 100% 200% no-repeat;
+  clip-path: inset(0 round 0.25rem);
   image-rendering: pixelated;
 }
 
@@ -43,13 +40,13 @@
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .hero-portrait:hover img {
+  .hero-portrait:hover {
     animation: portrait-blink 150ms step-end;
   }
 
   @keyframes portrait-blink {
     from {
-      object-position: bottom;
+      background-position: bottom;
     }
   }
 

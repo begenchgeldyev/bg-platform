@@ -141,14 +141,23 @@ try {
         for (const action of await actions.all()) {
           assert.ok(await action.evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth), 'label and icon fit inside the action');
         }
-        const portrait = page.locator('.hero-portrait img');
-        assert.ok(await portrait.evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
+        const portrait = page.locator('.hero-portrait');
+        await portrait.waitFor({ state: 'visible' });
         if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+          // A fractional size exposes rounding between frames even when the box stays still.
+          const style = await page.addStyleTag({ content: '.hero-portrait { zoom: 1.1; animation-play-state: paused !important }' });
+          const clip = await portrait.boundingBox();
+          const hair = { ...clip, height: Math.floor(clip.height / 2) };
+          const beforeBlink = await page.screenshot({ clip });
+          const beforeHair = await page.screenshot({ clip: hair });
           const animation = () => portrait.evaluate((el: Element) => getComputedStyle(el).animationName);
           await portrait.hover();
           assert.equal(await animation(), 'portrait-blink');
+          assert.ok(beforeHair.equals(await page.screenshot({ clip: hair })), 'the portrait stays still above the eyes');
+          assert.ok(!beforeBlink.equals(await page.screenshot({ clip })), 'the eyes blink');
           await page.emulateMedia({ reducedMotion: 'reduce' });
           assert.equal(await animation(), 'none');
+          await style.evaluate((el: Element) => el.remove());
           await actions.first().hover();
           assert.equal(await actions.first().evaluate((el: Element) => getComputedStyle(el).transform), 'none');
           await page.emulateMedia({ reducedMotion: 'no-preference' });
