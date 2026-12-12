@@ -1,38 +1,38 @@
 <main class="flex flex-col items-center px-5 sm:px-6 relative">
-  <div class="max-w-7xl w-full space-y-12 md:space-y-16 z-10 py-12 md:py-16">
+  <div class="max-w-7xl w-full space-y-10 md:space-y-16 z-10 py-8 md:py-16">
     <!-- Hero Section -->
-    <div class="text-center space-y-6 max-w-5xl mx-auto">
-      <div class="flex flex-wrap justify-center gap-3 mb-4">
-        <span
-          class="font-mono text-primary-container bg-primary-container/10 px-3 py-1.5 text-sm border border-primary-container/30 uppercase tracking-wider">
-          из томска
+    <div class="text-center space-y-5 md:space-y-6 max-w-5xl mx-auto">
+      <div class="flex items-center justify-center gap-3 sm:gap-4 text-left">
+        <span class="hero-portrait">
+          <img src="/public/hero-portrait.png" alt="" width="64" height="64" class="rounded-lg">
         </span>
-        <span class="font-mono text-secondary bg-secondary/10 px-3 py-1.5 text-sm border border-secondary/30 uppercase tracking-wider">
-          в проде с 2021
-        </span>
+        <div>
+          <div class="font-bold text-lg sm:text-xl">Begench Geldyev</div>
+          <div class="text-xs sm:text-sm text-on-surface-variant">Томск · в проде с 2021</div>
+        </div>
       </div>
       <!--#include hero-role.html-->
-      <p class="text-lg md:text-[22px] font-body text-on-surface-variant max-w-[52ch] mx-auto leading-relaxed mt-6">
-        Строю отказоустойчивые и быстрые веб-системы, уделяя внимание качеству кода и архитектуре вокруг пользователя.
+      <p class="text-base md:text-xl text-on-surface-variant max-w-[46ch] mx-auto leading-relaxed text-balance">
+        Пишу веб-приложения для управления приборами и визуализации измерений в реальном времени.
       </p>
-      <div class="hero-cta-actions pt-4 md:pt-6">
-        <span class="hero-cta-slot">
-          <a
-            class="hero-cta-tilt hero-cta-primary group gap-3 px-6 sm:px-8 py-4 bg-primary-container text-on-primary-container font-mono font-bold uppercase tracking-wider text-base text-center"
-            href="/projects">
-            Смотреть портфолио
-            <span aria-hidden="true" class="material-symbols-outlined text-lg transition-transform group-hover:translate-x-1">
-              arrow_forward
-            </span>
-          </a>
-        </span>
-        <span class="hero-cta-slot">
-          <a
-            class="hero-cta-tilt px-6 sm:px-8 py-4 border border-outline text-on-surface font-mono font-bold uppercase tracking-wider text-base hover:border-primary-container hover:text-primary-container text-center"
-            href="mailto:begenchgeldyev@gmail.com">
-            Связаться
-          </a>
-        </span>
+      <div class="hero-cta-actions pt-2 md:pt-4">
+        <a
+          class="hero-action bg-primary-container text-on-primary-container"
+          href="/projects">
+          Проекты
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75">
+            <path d="M3 10h14m-7-7 7 7-7 7" />
+          </svg>
+        </a>
+        <a
+          class="hero-action border border-outline hover:border-primary-container hover:text-primary-container"
+          href="mailto:begenchgeldyev@gmail.com">
+          Написать
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="4" width="16" height="12" rx="1" />
+            <path d="m2 5 8 6 8-6" />
+          </svg>
+        </a>
       </div>
     </div>
 
@@ -40,7 +40,7 @@
     <section class="w-full max-w-5xl mx-auto">
       <div
         id="terminal-wrap"
-        class="bg-[#0e0e0e] border border-outline-variant/50 rounded-lg overflow-hidden shadow-2xl shadow-primary-container/5">
+        class="bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden">
         <!--#include terminal-chrome.html-->
         <!--#include terminal-body.html-->
       </div>

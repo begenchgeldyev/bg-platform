@@ -93,7 +93,31 @@ try {
             },
           });
         });
+        if (width === 320) await page.route('**/MaterialSymbolsOutlined-Regular.ttf', (route) => route.abort(), { times: 1 });
         await page.goto('/');
+        await page.evaluate(() => document.fonts.ready);
+        const actions = page.locator('.hero-cta-actions a');
+        assert.equal(await actions.count(), 2);
+        const projects = await actions.first().boundingBox();
+        const email = await actions.last().boundingBox();
+        assert.ok(projects && email && projects.height >= 44 && email.height >= 44);
+        assert.equal(projects.y, email.y, 'both actions fit on one row');
+        assert.ok(projects.x + projects.width <= email.x && email.x + email.width <= width);
+        for (const action of await actions.all()) {
+          assert.ok(await action.evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth), 'label and icon fit inside the action');
+        }
+        const portrait = page.locator('.hero-portrait img');
+        assert.ok(await portrait.evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
+        if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+          const animation = () => portrait.evaluate((el: Element) => getComputedStyle(el).animationName);
+          await portrait.hover();
+          assert.equal(await animation(), 'portrait-blink');
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          assert.equal(await animation(), 'none');
+          await actions.first().hover();
+          assert.equal(await actions.first().evaluate((el: Element) => getComputedStyle(el).transform), 'none');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+        }
         assert.equal(await page.locator('#terminal-wrap').getByText('stack:', { exact: true }).count(), 0);
         const button = page.locator('[data-copy-email]');
         const status = page.locator('#email-copy-status');

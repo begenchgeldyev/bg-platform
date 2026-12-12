@@ -84,7 +84,8 @@ try {
   await unsupported.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
   const fallback = await unsupported.newPage();
   await fallback.goto('/', { waitUntil: 'domcontentloaded' });
-  assert.equal(await fallback.locator('[data-terminal-toolbar]').isVisible(), false);
+  assert.equal(await fallback.locator('[data-terminal-toolbar]').isVisible(), true);
+  assert.equal(await fallback.locator('[data-terminal-fullscreen]').isVisible(), false);
   await fallback.locator('#input-line').click();
   assert.equal(await fallback.locator('#terminal-input').evaluate((input: Element) => document.activeElement === input), true);
   await unsupported.close();
