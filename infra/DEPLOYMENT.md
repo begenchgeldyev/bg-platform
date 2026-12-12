@@ -22,9 +22,42 @@ directory on the VPS is root-only. Never put real credentials in Git or logs.
 - `ADMIN_SECRET`: a separate strong random admin password/session signing key.
 - `PORT=8613`
 - `OPENAI_API_KEY=`: optional; the site works without AI access.
+- `VISITS_GEOIP_ENABLED=0`: optional external GeoIP, off by default. See the
+  activation checks below before setting it to `1`.
 
 Changing `POSTGRES_PASSWORD` alone does not change an existing database role's
 password. Changing `ADMIN_SECRET` invalidates existing admin sessions.
+
+## Optional GeoIP and privacy
+
+Only `VISITS_GEOIP_ENABLED=1` enables GeoIP. If unset or set to any other value,
+the site records eligible visits without sending IP addresses to the provider.
+No provider credentials are needed.
+
+When enabled, the server sends the visitor's normalized public IP address as
+the final path segment of `GET https://free.freeipapi.com/api/v1/json/{ip}`,
+after storing the visit. It sends no visitor page URL or path, query string,
+referrer, User-Agent, cookies, or request body, and does not follow redirects.
+FreeIPAPI can see the server's egress IP and may log requests, including the
+submitted visitor IP. Only country and city from the response can be stored
+with the visit.
+
+Before enabling in production:
+
+- Review FreeIPAPI's [API reference](https://freeipapi.com/docs/api-reference/get-ip-info),
+  [rate limits](https://freeipapi.com/rate-limit),
+  [caching example](https://freeipapi.com/blog/posts/how-to-use-freeipapi-in-your-rust-project-with-caching),
+  [terms](https://freeipapi.com/terms), and [privacy policy](https://freeipapi.com/privacy).
+  The example shows in-memory caching but does not confirm permission to store
+  returned geography for 30 days or explain how submitted visitor IPs are
+  handled. Confirm both with the provider before activation.
+- Determine the applicable privacy and disclosure requirements. Before sending
+  any IPs, update the public privacy notice to explain the data sent, why it is
+  sent, the provider's possible request logging, and applicable retention.
+- Confirm local retention and backup policies cover this data. Raw PostgreSQL
+  visit rows, including IPs and any returned geography, are pruned on the
+  30-day retention schedule. This does not delete copies in backups or
+  snapshots; review their expiry, access, and restore handling separately.
 
 ## Deployment order
 

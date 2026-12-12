@@ -536,19 +536,8 @@
     inFlight = true;
     setDisabled(true);
     try {
-      const res = await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      if (res.ok) {
-        window.location.reload();
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      showStatus(data.error || 'Failed to log out', true);
-    } catch (_err) {
-      showStatus('Network error while logging out', true);
+      const error = await logOutAdmin();
+      if (error) showStatus(error, true);
     } finally {
       inFlight = false;
       setDisabled(false);

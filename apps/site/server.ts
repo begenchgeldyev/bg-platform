@@ -1,15 +1,18 @@
+import { VisitsRepository } from '@bg/core';
 import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
+import { AdminVisitsController } from './admin/admin-visits.controller';
 import { MetricsController } from './admin/metrics.controller';
-import { container } from './app-container';
+import { container, trustCaddy } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
 import { getClientBundle, serveClientBundle } from './client-bundle';
 import { ContributionsController } from './contributions/contributions.controller';
-import { resolveLang } from './i18n';
 import { handleLangRequest } from './lang-route';
 import { ProjectController } from './project/project.controller';
-import { renderPage, servePublicAsset } from './site';
+import { createSiteFetch } from './site-fetch';
+import { startVisitMaintenance } from './visits/visit-maintenance';
+import { VisitRecorder } from './visits/visit-recorder';
 
 const PORT = Number(process.env.PORT) || 8613;
 // A model can stay silent for longer than Bun's default 10 s idle timeout before its first token.
@@ -71,46 +74,22 @@ Bun.serve({
       '/admin': {
         GET: (req: Request) => container.resolve(AdminController).page(req),
       },
+      '/admin/visits': {
+        GET: (req: Request) => container.resolve(AdminVisitsController).page(req),
+        HEAD: (req: Request) => container.resolve(AdminVisitsController).page(req),
+        POST: (req: Request) => container.resolve(AdminVisitsController).journal(req),
+      },
     },
   ),
 
-  async fetch(req) {
-    const { pathname } = new URL(req.url);
-
-    if (pathname.startsWith('/public/')) {
-      const asset = await servePublicAsset(pathname, req);
-      if (asset.headers.get('content-type') === 'application/pdf') container.resolve(MetricsController).recordPdf(req, asset);
-      return asset;
-    }
-
-    if (pathname.startsWith('/assets/ask-chat.')) {
-      return serveClientBundle(req, askChatBundle);
-    }
-
-    const projectApiMatch = pathname.match(/^\/api\/projects\/(\d+)$/);
-    if (projectApiMatch) {
-      const projectId = Number(projectApiMatch[1]);
-      if (req.method === 'PATCH') {
-        return container.resolve(ProjectController).patch(req, projectId);
-      }
-
-      if (req.method === 'DELETE') {
-        return container.resolve(ProjectController).delete(req, projectId);
-      }
-    }
-
-    const projectDetailMatch = pathname.match(/^\/projects\/(\d+)$/);
-    if (projectDetailMatch) {
-      return container.resolve(ProjectController).getPageById(req, Number(projectDetailMatch[1]));
-    }
-
-    const page = await renderPage(pathname, resolveLang(req), req);
-    if (page) {
-      return page;
-    }
-
-    return new Response('Not Found', { status: 404 });
-  },
+  fetch: createSiteFetch({
+    projects: () => container.resolve(ProjectController),
+    askChatBundle,
+    visitRecorder: container.resolve(VisitRecorder),
+    trustCaddy,
+    recordPdf: (req, response) => container.resolve(MetricsController).recordPdf(req, response),
+  }),
 });
 
+startVisitMaintenance(container.resolve(VisitsRepository));
 console.log(`Server running at http://localhost:${PORT}`);

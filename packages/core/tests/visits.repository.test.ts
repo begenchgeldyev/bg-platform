@@ -1,0 +1,293 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { SQL } from 'bun';
+import { drizzle } from 'drizzle-orm/bun-sql';
+import { migrate } from 'drizzle-orm/bun-sql/migrator';
+import { type VisitInput, VisitsRepository } from '../index';
+
+const databaseUrl = process.env.VISITS_TEST_DATABASE_URL;
+const now = new Date('2026-03-31T12:00:00.000Z');
+
+function disposableDatabaseUrl(value: string) {
+  const url = new URL(value);
+  if (
+    !['postgres:', 'postgresql:'].includes(url.protocol) ||
+    url.hostname !== '127.0.0.1' ||
+    !url.port ||
+    ['5432', '5433'].includes(url.port) ||
+    !/^\/visits_test(?:_[a-z0-9]+)*$/.test(url.pathname) ||
+    url.username !== url.pathname.slice(1) ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error('Visit SQL tests require a dedicated loopback visits_test database and matching role on a nonstandard port');
+  }
+  return value;
+}
+
+describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => {
+  let client: SQL;
+  let repository: VisitsRepository;
+  const exampleVisit: VisitInput = {
+    ip: '192.0.2.1',
+    path: '/',
+    referrer: null,
+    userAgent: 'Example Browser',
+    language: 'en',
+    browser: 'Example',
+    device: 'desktop',
+  };
+
+  beforeAll(async () => {
+    client = new SQL(disposableDatabaseUrl(databaseUrl ?? ''));
+    const [{ name, role }] = await client`SELECT current_database() AS name, current_user AS role`;
+    if (name !== new URL(databaseUrl ?? '').pathname.slice(1) || role !== name) {
+      throw new Error('Refusing to migrate or truncate outside the designated visits_test database');
+    }
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: `${import.meta.dir}/../drizzle/migrations` });
+    repository = new VisitsRepository(db);
+  });
+
+  afterAll(async () => {
+    await client?.close();
+  });
+
+  beforeEach(async () => {
+    await client`TRUNCATE visit_daily_totals, visits RESTART IDENTITY`;
+  });
+
+  async function visit(at: string, input: Partial<VisitInput> = {}) {
+    const id = await repository.record({ ...exampleVisit, ...input });
+    await client`UPDATE visits SET visited_at = ${at}::timestamptz WHERE id = ${id}`;
+    return id;
+  }
+
+  async function rawIds() {
+    const rows = await client`SELECT id FROM visits ORDER BY id`;
+    return rows.map(({ id }: { id: number }) => id);
+  }
+
+  async function dailyCounts() {
+    return client`SELECT date::text, views, visitors FROM visit_daily_totals ORDER BY date`;
+  }
+
+  test('records an address and server ingestion time, then enriches the same record', async () => {
+    const input: VisitInput = {
+      ...exampleVisit,
+      ip: '2001:db8::1',
+      referrer: 'https://example.test/from',
+      language: 'ru',
+    };
+    const [before] = await client`SELECT clock_timestamp()::text AS time`;
+    const id = await repository.record(input);
+    const [after] = await client`SELECT clock_timestamp()::text AS time`;
+    const readAt = new Date(new Date(after.time).getTime() + 1);
+
+    expect((await repository.listJournal({ ip: '2001:db8::1' }, readAt)).rows[0]).toMatchObject({
+      ...input,
+      id,
+      country: null,
+      city: null,
+    });
+
+    await repository.setGeography(id, { country: 'Example Country', city: 'Example City' });
+    const { rows } = await repository.listJournal({ ip: '2001:db8::1' }, readAt);
+    expect(rows[0]).toMatchObject({ id, country: 'Example Country', city: 'Example City' });
+    expect(rows[0]?.visitedAt).toBeInstanceOf(Date);
+    expect(rows[0]?.visitedAt.getTime()).toBeGreaterThanOrEqual(new Date(before.time).getTime());
+    expect(rows[0]?.visitedAt.getTime()).toBeLessThanOrEqual(new Date(after.time).getTime());
+  });
+
+  test('deduplicates IP and User-Agent across card windows but only within dates in the chart', async () => {
+    await visit('2026-03-30T23:59:59.999Z');
+    await visit('2026-03-31T00:00:00.000Z');
+    await visit('2026-03-31T00:00:00.001Z');
+    await visit('2026-03-31T00:01:00.000Z', { userAgent: 'Another Browser' });
+    await visit('2026-03-31T00:02:00.000Z', { ip: null });
+
+    expect(await repository.getOverview(now)).toMatchObject({
+      today: { views: 4, visitors: 2 },
+      last7Days: { views: 5, visitors: 2 },
+      last30Days: { views: 5, visitors: 2 },
+      daily: [
+        { date: '2026-03-30', views: 1, visitors: 1 },
+        { date: '2026-03-31', views: 4, visitors: 2 },
+      ],
+    });
+  });
+
+  test('uses UTC calendar windows, an inclusive rolling five minutes and an as-of ceiling', async () => {
+    await visit('2026-03-24T23:59:59.999Z');
+    await visit('2026-03-25T00:00:00.000Z');
+    await visit('2026-03-31T11:54:59.999Z', { ip: '192.0.2.2' });
+    await visit('2026-03-31T11:55:00.000Z');
+    await visit('2026-03-31T11:59:59.000Z', { ip: '192.0.2.4' });
+    await visit('2026-03-31T12:00:00.000Z', { ip: '192.0.2.4' });
+    await visit('2026-03-31T12:00:00.000Z', { ip: null });
+    await visit('2026-03-31T12:00:00.001Z', { ip: '192.0.2.3' });
+
+    expect(await repository.getOverview(now)).toMatchObject({
+      today: { views: 5, visitors: 3 },
+      last7Days: { views: 6, visitors: 3 },
+      last30Days: { views: 7, visitors: 3 },
+      onlineNow: 2,
+      daily: expect.arrayContaining([{ date: '2026-03-26', views: 0, visitors: 0 }]),
+    });
+  });
+
+  test('excludes expired rows before maintenance and limits the board to 30 calendar dates', async () => {
+    await visit('2026-03-01T11:59:59.999Z', { path: '/expired' });
+    const cutoff = await visit('2026-03-01T12:00:00.000Z', { path: '/at-cutoff' });
+    const inBoard = await visit('2026-03-02T00:00:00.000Z', { path: '/in-board' });
+    await visit('2026-03-31T12:00:00.001Z', { path: '/future' });
+
+    const journal = await repository.listJournal({}, now);
+    expect(journal.rows.map(({ id }) => id)).toEqual([inBoard, cutoff]);
+    const overview = await repository.getOverview(now);
+    expect(overview.last30Days).toEqual({ views: 1, visitors: 1 });
+    expect(overview.paths).toEqual([{ label: '/in-board', views: 1 }]);
+    expect(overview.daily).toHaveLength(30);
+    expect(overview.daily[0]).toEqual({ date: '2026-03-02', views: 1, visitors: 1 });
+    expect(overview.daily.at(-1)).toEqual({ date: '2026-03-31', views: 0, visitors: 0 });
+  });
+
+  test('does not chart unmeasured zeroes, but retained daily totals establish prior collection', async () => {
+    await visit('2026-03-01T11:59:59.999Z');
+    expect((await repository.getOverview(now)).daily).toEqual([]);
+
+    await repository.rollupAndPrune(now);
+
+    const { daily } = await repository.getOverview(now);
+    expect(daily).toHaveLength(30);
+    expect(daily[0]).toEqual({ date: '2026-03-02', views: 0, visitors: 0 });
+    expect(daily.every(({ views, visitors }) => views === 0 && visitors === 0)).toBe(true);
+  });
+
+  test('groups sources by origin and replaces IP-literal origins in both live and daily totals', async () => {
+    const referrals: Partial<VisitInput>[] = [
+      { referrer: 'https://name:password@EXAMPLE.test:443/campaign?id=secret#fragment' },
+      { referrer: 'https://example.test/other', language: 'ru', device: 'mobile', path: '/resume' },
+      { referrer: 'http://192.0.2.9:8080/a' },
+      { referrer: 'https://[2001:db8::2]/b' },
+      { referrer: 'https://example.test:8443/c' },
+      { referrer: null },
+    ];
+    for (const referral of referrals) await visit('2026-03-15T00:00:00.000Z', referral);
+
+    const { sources, paths, languages, devices } = await repository.getOverview(now);
+    expect(sources).toEqual([
+      { label: 'IP address', views: 2 },
+      { label: 'https://example.test', views: 2 },
+      { label: 'Direct', views: 1 },
+      { label: 'https://example.test:8443', views: 1 },
+    ]);
+    expect(paths).toEqual([
+      { label: '/', views: 5 },
+      { label: '/resume', views: 1 },
+    ]);
+    expect(languages).toEqual([
+      { label: 'en', views: 5 },
+      { label: 'ru', views: 1 },
+    ]);
+    expect(devices).toEqual([
+      { label: 'desktop', views: 5 },
+      { label: 'mobile', views: 1 },
+    ]);
+
+    await repository.rollupAndPrune(new Date('2026-04-15T00:00:00Z'));
+    expect(await client`SELECT breakdowns FROM visit_daily_totals`).toEqual([{ breakdowns: { sources, paths, languages, devices } }]);
+  });
+
+  test('filters exact address and path over inclusive journal dates before paginating and breaks ties by id', async () => {
+    const first = await visit('2026-03-11T00:00:00.000Z', { path: '/project' });
+    const ties: number[] = [];
+    for (let index = 0; index < 25; index++) {
+      ties.push(await visit('2026-03-12T23:59:59.999Z', { path: '/project' }));
+    }
+    await visit('2026-03-10T23:59:59.999Z', { path: '/project' });
+    await visit('2026-03-13T00:00:00.000Z', { path: '/project' });
+    await visit('2026-03-12T00:00:00.000Z', { path: '/project-other' });
+    await visit('2026-03-12T00:00:00.000Z', { path: '/project', ip: '192.0.2.10' });
+
+    const filter = { from: '2026-03-11', to: '2026-03-12', ip: '192.0.2.1', path: '/project' };
+    const page1 = await repository.listJournal(filter, now);
+    expect(page1).toMatchObject({ page: 1, total: 26 });
+    expect(page1.rows.map(({ id }) => id)).toEqual(ties.toReversed());
+
+    const last = await repository.listJournal({ ...filter, page: 99 }, now);
+    expect(last).toMatchObject({ page: 2, total: 26 });
+    expect(last.rows.map(({ id }) => id)).toEqual([first]);
+    expect(await repository.listJournal({ ...filter, path: '/missing', page: 2 }, now)).toEqual({
+      rows: [],
+      total: 0,
+      page: 1,
+    });
+  });
+
+  test('finalizes the complete first expiry date once across simultaneous and later maintenance', async () => {
+    await visit('2026-02-28T23:59:59.999Z');
+    await visit('2026-03-01T11:59:59.999Z');
+    const boundary = await visit('2026-03-01T12:00:00.000Z');
+    const suffix = await visit('2026-03-01T23:59:59.999Z', { ip: null });
+    const nextDay = await visit('2026-03-02T00:00:00.000Z');
+
+    await Promise.all([repository.rollupAndPrune(now), repository.rollupAndPrune(now)]);
+    const finalized = [
+      { date: '2026-02-28', views: 1, visitors: 1 },
+      { date: '2026-03-01', views: 3, visitors: 1 },
+    ];
+    expect(await dailyCounts()).toEqual(finalized);
+    expect(await rawIds()).toEqual([boundary, suffix, nextDay]);
+
+    await repository.rollupAndPrune(now);
+    await repository.rollupAndPrune(new Date('2026-04-01T00:00:00.000Z'));
+    expect(await dailyCounts()).toEqual(finalized);
+    expect(await rawIds()).toEqual([nextDay]);
+  });
+
+  test('leaves neither deletions nor daily totals after interruption following aggregation', async () => {
+    const expired = await visit('2026-03-01T03:00:00.000Z');
+    const retained = await visit('2026-03-01T15:00:00.000Z');
+    await client`
+      CREATE FUNCTION visits_test_interrupt_pruning() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM visit_daily_totals WHERE date = '2026-03-01' AND views = 2) THEN
+          RAISE EXCEPTION 'expected complete daily rollup before deletion';
+        END IF;
+        RAISE EXCEPTION 'test interruption after daily rollup';
+      END;
+      $$
+    `;
+    try {
+      await client`
+        CREATE TRIGGER visits_test_interrupt_pruning BEFORE DELETE ON visits
+        FOR EACH STATEMENT EXECUTE FUNCTION visits_test_interrupt_pruning()
+      `;
+      await expect(repository.rollupAndPrune(now)).rejects.toMatchObject({
+        cause: { message: 'test interruption after daily rollup' },
+      });
+      expect(await dailyCounts()).toEqual([]);
+      expect(await rawIds()).toEqual([expired, retained]);
+    } finally {
+      await client`DROP TRIGGER IF EXISTS visits_test_interrupt_pruning ON visits`;
+      await client`DROP FUNCTION visits_test_interrupt_pruning()`;
+    }
+
+    await repository.rollupAndPrune(now);
+    expect(await dailyCounts()).toEqual([{ date: '2026-03-01', views: 2, visitors: 1 }]);
+    expect(await rawIds()).toEqual([retained]);
+  });
+
+  test('expires daily totals after 12 UTC calendar months with leap-day clamping', async () => {
+    await visit('2023-02-27T23:00:00Z');
+    await visit('2023-02-28T00:00:00Z');
+    await repository.rollupAndPrune(new Date('2023-04-01T00:00:00.000Z'));
+    expect(await dailyCounts()).toHaveLength(2);
+
+    await repository.rollupAndPrune(new Date('2024-02-29T00:00:00.000Z'));
+    expect(await dailyCounts()).toEqual([{ date: '2023-02-28', views: 1, visitors: 1 }]);
+
+    await repository.rollupAndPrune(new Date('2024-03-01T00:00:00.000Z'));
+    expect(await dailyCounts()).toEqual([]);
+  });
+});

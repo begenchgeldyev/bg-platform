@@ -18,7 +18,8 @@ The single Bun server (`apps/site/server.ts`) handles everything:
 
 1. **API routes** — defined in `Bun.serve({ routes })` with the `/api` prefix applied by `withPrefix()`: `/api/version`, `/api/title`, `/api/projects` (GET, POST), `/api/contributions` (GET), `/api/views` (POST), `/api/ask`, `/api/lang`, `/api/auth/login`, `/api/auth/logout`. `/api/projects/:id` PATCH is matched in the `fetch` fallback.
 2. **Static assets** (`/public/*`) — served from `apps/site/public/` via `servePublicAsset()`. `/assets/ask-chat.js` is the in-memory client bundle built at startup.
-3. **HTML pages** (everything else) — dispatched to `renderPage()` in `apps/site/site.ts`, except `/admin` and `/admin/metrics`, which have dedicated controllers.
+3. **Admin** — `/admin`, `/admin/metrics` and `/admin/visits` are exact routes in `Bun.serve({ routes })`, separate from public page rendering and visit collection.
+4. **Public HTML pages** — the `apps/site/site-fetch.ts` fallback dispatches Project detail pages to `ProjectController` and static page routes to `renderPage()` in `apps/site/site.ts`. It observes the resulting page responses for visit collection.
 
 Cross-site and non-JSON guards are shared in `apps/site/http/requests.ts`; per-IP rate limiting is in `apps/site/http/rate-limit.ts`.
 
@@ -26,9 +27,24 @@ Cross-site and non-JSON guards are shared in `apps/site/http/requests.ts`; per-I
 
 `POST /api/auth/login` takes `{ secret }`, compares it to `ADMIN_SECRET`, and sets a signed `bg_session` cookie: HttpOnly, SameSite=Lax, 30 days, Secure in production. `ADMIN_SECRET` is both the password and the session signing key, so it must be long and random; changing it logs every session out. Login is rate-limited to 5 attempts per 15 minutes per IP; `POST /api/auth/logout` clears the cookie. Both require JSON. Session code is in `packages/core/auth/session.ts`; the endpoints are in `apps/site/auth/auth.controller.ts`.
 
-`/admin` (`apps/site/admin/admin.controller.ts`, templates in `apps/site/components/admin/`) is English-only, sent with `no-store` and `noindex`, and shows a login form, an "account can't edit" note, or the editor.
+Admin is English-only, `no-store` and `noindex`, with no page transitions. Both sections share the login and access-denied views and resolve the existing `projectAccess(req)` decision before reading protected data. The authenticated navigation has two sections:
 
-The Full Brief preview renders the current HTML draft in a sandboxed iframe using the public Project styles. The preview disables links, scripts, form submissions and remote images. Switching views leaves the draft unchanged.
+- **Projects** at `/admin` is the project editor. The Full Brief preview renders the current HTML draft in a sandboxed iframe using the public Project styles. The preview disables links, scripts, form submissions and remote images. Switching views leaves the draft unchanged.
+- **Visits** at `/admin/visits` shows the traffic overview and first journal page on `GET`. `HEAD` is bodyless and does not query analytics. `POST` to the same path accepts same-origin JSON (up to 8 KiB) and returns just the authorized journal HTML. The inclusive UTC date range, exact IP address, exact path without query or fragment, and page number are sent in the request body; filters do not change the overview. The journal shows 25 visits per page. There is no separate detail route or public analytics API. The controller is `apps/site/admin/admin-visits.controller.ts`; both sections use templates in `apps/site/components/admin/`.
+
+## Visitor analytics
+
+Collection starts once the migrated feature is deployed and serves eligible requests; there is no historical backfill. `apps/site/site-fetch.ts` observes completed public page responses, and `apps/site/visits/visit-recorder.ts` accepts only `GET` with `200 text/html` or a page `304` revalidation: a `304` can display a cached page even though it has no body. HEAD, redirects, errors (including hidden Project 404s), assets, APIs, Admin, requests with a valid owner session and obvious bots identified by User-Agent do not count. No analytics cookie or browser beacon is added. A speculative page load can count without a person seeing it; a cached load that never reaches the server cannot. Writes run outside the response path, and a full queue or a write failure can lose a visit without failing the page response.
+
+Views count recorded visits, including visits without an IP. Estimated visitors count distinct `(IP address, User-Agent)` pairs with a known IP across today, the last seven UTC dates or the last 30 UTC dates, including today. The daily series deduplicates within each UTC date, so daily estimates are not summed to produce the longer-window estimates. Online now uses distinct pairs seen in the last five minutes at the time of the overview read, not a live connection. Browser and device classifications are also estimates.
+
+The raw journal stores the PostgreSQL ingestion time (shown in UTC), IP when available, visited path, sanitized HTTP(S) referrer, bounded User-Agent, language, browser and device, plus country and city if lookup succeeds. Visited paths and referrers omit queries and fragments. Raw reads are limited to a rolling 30 days even if cleanup has not run. `VisitsRepository` keeps UTC daily totals for 12 calendar months: view and estimated visitor counts, plus counts by path, referrer origin, language and device. An IP-literal referrer origin is grouped as `IP address`; daily totals do not store raw IPs or User-Agents. The 30-day overview uses retained raw visits; older totals are not shown in Admin.
+
+Maintenance starts at Bun server boot and runs hourly. In one PostgreSQL transaction, an advisory lock serializes maintenance, each UTC date first touched by expiry is rolled up from its full day without duplicating a finalized date, and expired raw rows and daily totals are pruned. A failed transaction leaves the raw rows available for a later maintenance run, subject to the 30-day read limit.
+
+GeoIP is opt-in (`VISITS_GEOIP_ENABLED=1`) and off by default. When enabled, the server can send only the normalized routable IP in an HTTPS request to FreeIPAPI after saving the visit, without forwarding visitor headers, the visited path or the referrer. Lookup failure leaves geography empty and does not affect the page.
+
+Before production collection, publish the required public notice. Before enabling production GeoIP, confirm the provider's terms permit the intended use and retention of results, verify the provider's handling of submitted IPs, and ensure the notice covers the disclosure and possible provider logging. See the [deployment runbook](../infra/DEPLOYMENT.md#optional-geoip-and-privacy) for production disclosure, activation and backup handling. Pantheon access is deferred to future work.
 
 ## Site metrics
 
@@ -86,7 +102,7 @@ Policies and user roles are stored in the database (`packages/core/db/schema.ts`
 
 ## Database
 
-Drizzle ORM with PostgreSQL. Schema: `projects`, `users` (role enum: owner/editor/viewer), `policies` (effect enum: allow/deny).
+Drizzle ORM with PostgreSQL. Schema: `projects`, `users` (role enum: owner/editor/viewer), `policies` (effect enum: allow/deny), `daily_metrics`, `visits`, `visit_daily_totals`.
 
 Portfolio projects live in the `projects` table and are listed on `/projects`; seed them from `packages/core/db/seed.ts`. Project cards use the uploaded cover image or a plain grid when the image is unavailable. The Owner edits images and tags in `/admin`. Input limits live in `apps/site/project/project-input.ts`. Hidden projects are owner-only: they are left out of the list and the JSON for visitors, and their page returns 404. The seed inserts each project whose name is not in the table yet, so renaming a seeded project in the admin editor makes the next seed run add it again; it also re-inserts the `owner-full-access` policy if it is missing. The deploy applies committed migrations with the new image before it replaces the site container, and it never seeds; to seed production, run `docker compose -f infra/compose.yml exec -T site bun /usr/src/app/packages/core/db/seed.ts` on the VPS. To apply a migration by hand, run `docker compose -f infra/compose.yml run --rm --no-deps -w /usr/src/app/packages/core site bun run db:migrate`.
 
@@ -99,6 +115,8 @@ Portfolio projects live in the `projects` table and are listed on `/projects`; s
 - **postgres** — PostgreSQL 17. `DATABASE_URL` and `ADMIN_SECRET` are injected via `infra/site.env` (untracked; create from `infra/site.env.example`). `POSTGRES_PASSWORD` in `compose.yml` only seeds a brand-new data volume; production's real password exists only in the VPS's `infra/site.env`.
 
 Only Caddy is reachable from outside (80/443). Neither Postgres nor the site publishes a host port: reach the database with `docker compose exec`, never through a public or forwarded port. The site and Postgres talk on the internal `begenchgeldyev-network` bridge.
+
+Enable `VISITS_TRUST_CADDY=1` only in the internal Compose topology, where Caddy is the sole public ingress, has no trusted upstream proxies, and Bun cannot be reached around it. With Caddy's default `X-Forwarded-For` handling, it ignores client-supplied values and forwards its socket peer. Bun accepts exactly one valid forwarded address; a missing, invalid, or multi-address value leaves the visitor IP unknown. Leave the flag unset when serving directly: Bun ignores forwarding headers and uses its socket peer.
 
 `infra/compose.local.yml` is the exception and is local-only: it runs a single Postgres on `127.0.0.1:5433` for development. `bun run db:local` starts it.
 

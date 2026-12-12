@@ -36,6 +36,13 @@
       "when": 1797057289331,
       "tag": "0004_daily_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797059861824,
+      "tag": "0005_visitor_analytics",
+      "breakpoints": true
     }
   ]
 }
