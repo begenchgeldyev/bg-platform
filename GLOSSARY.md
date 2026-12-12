@@ -60,7 +60,7 @@ _Avoid_: command bar, input field, textbox, composer
 ### Architecture
 
 **Admin**:
-The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts, visitor estimates and the visit journal. English only, never cached, never indexed.
+The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts and aggregate detailed-visit estimates. English only, never cached, never indexed.
 _Avoid_: dashboard, CMS, back office, panel
 
 **Visit / view**:
@@ -68,7 +68,7 @@ A view is one eligible public page load counted anonymously, including an HTTP `
 _Avoid_: hit (which can include assets or API requests)
 
 **Visit journal**:
-The owner-only, filterable list of detailed visits retained for 30 days. It shows technical details, not verified visitor identities.
+The owner-only, filterable list of detailed visits retained for 30 days. It is returned by the journal POST contract and is not shown in the Admin UI. It contains technical details, not verified visitor identities.
 _Avoid_: access log, visitor directory
 
 **Estimated visitors / online now**:

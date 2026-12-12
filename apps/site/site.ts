@@ -11,6 +11,7 @@ type LayoutConfig = {
   activeNav?: NavKey;
   brandIsLink?: boolean;
   selectionTextClass?: string;
+  bodyClass?: string;
   headerTerminal?: 'decorative' | 'panel';
   pageTransitions?: boolean;
   htmx?: boolean;
@@ -34,6 +35,7 @@ const DYNAMIC_PAGE_CONFIGS: Record<DynamicPage['page'], Omit<LayoutConfig, 'titl
   },
   admin: {
     brandIsLink: true,
+    bodyClass: 'cursor-auto',
     headerTerminal: 'decorative',
     pageTransitions: false,
   },
@@ -294,7 +296,7 @@ async function renderLayout(config: LayoutConfig, content: string, lang: Lang) {
     header: await renderHeader(config, lang),
     lang,
     pageTransitions: config.pageTransitions === false ? '' : await renderComponentTemplate('page-transitions.html'),
-    selectionTextClass,
+    bodyClasses: [selectionTextClass, config.bodyClass].filter(Boolean).join(' '),
     sharedHead: await renderSharedHead(config),
     terminalPanel: config.headerTerminal === 'panel' ? await renderTerminalPanel(lang) : '',
     title: config.title[lang]

@@ -65,7 +65,9 @@ const visits = new AdminVisitsController({
       onlineNow: 0,
       daily: [],
       paths: [],
+      countries: [],
       devices: [],
+      browsers: [],
       languages: [],
       sources: [],
     }),
@@ -233,21 +235,18 @@ try {
     const traffic = page.getByRole('region', { name: 'Traffic', exact: true });
     await adminNav.getByRole('link', { name: 'Visits' }).click();
     await page.waitForURL('**/admin/visits');
-    await traffic.getByText('Daily totals', { exact: true }).waitFor();
-    assert.deepEqual(await traffic.locator('dd').allTextContents(), ['21', '2']);
-    assert.equal(await traffic.locator('tbody tr').count(), 7);
-    await page.getByText('Detailed visit capture is paused.', { exact: true }).waitFor();
-    await page.setViewportSize({ width: 320, height: 800 });
-    await page.getByRole('link', { name: '30 days' }).press('Enter');
-    await page.waitForURL('**/admin/visits?days=30');
-    await traffic.getByText('Daily totals', { exact: true }).click();
+    await traffic.waitFor();
     assert.deepEqual(await traffic.locator('dd').allTextContents(), ['32', '2']);
-    assert.equal(await traffic.locator('tbody tr').count(), 30);
+    assert.equal(await traffic.locator('figure li').count(), 30);
+    assert.equal(await traffic.locator('table').count(), 0);
+    assert.equal(await page.getByText('Detailed visit capture is paused.', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Audience', exact: true }).count(), 0);
+    await page.setViewportSize({ width: 320, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1280, height: 720 });
     await adminNav.getByRole('link', { name: 'Projects' }).click();
     await page.locator('#admin-project-list button').first().waitFor();
-    console.log('PASS Visits navigation, daily totals and 30-day mobile layout');
+    console.log('PASS Visits navigation and 30-day mobile layout');
     const github = page.locator('#admin-form-github-url');
     const live = page.locator('#admin-form-live-url');
     const save = page.locator('#admin-save-btn');

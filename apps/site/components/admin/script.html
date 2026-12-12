@@ -53,8 +53,6 @@
   const projectListEl = document.getElementById('admin-project-list');
   const projectCountEl = document.getElementById('admin-project-count');
   const newProjectBtn = document.getElementById('admin-new-project-btn');
-  const logoutBtn = document.getElementById('admin-logout-btn');
-  const editorModeBadge = document.getElementById('admin-editor-mode-badge');
   const viewLiveLink = document.getElementById('admin-view-live-link');
   const editorStatusEl = document.getElementById('admin-editor-status');
 
@@ -102,6 +100,7 @@
   const photoRemoveTrigger = document.getElementById('admin-photo-remove-trigger');
 
   const saveBtn = document.getElementById('admin-save-btn');
+  const saveLabel = document.getElementById('admin-save-label');
   const resetBtn = document.getElementById('admin-reset-btn');
   const deleteBtn = document.getElementById('admin-delete-btn');
 
@@ -110,7 +109,6 @@
     if (resetBtn) resetBtn.disabled = disabled;
     if (deleteBtn) deleteBtn.disabled = disabled;
     if (newProjectBtn) newProjectBtn.disabled = disabled;
-    if (logoutBtn) logoutBtn.disabled = disabled;
     const projectButtons = projectListEl?.querySelectorAll('button') || [];
     projectButtons.forEach((btn) => {
       btn.disabled = disabled;
@@ -246,9 +244,7 @@
     resetDestination(formGithubUrl, proj.githubUrl);
     resetDestination(formLiveUrl, proj.liveUrl);
 
-    if (editorModeBadge) {
-      editorModeBadge.textContent = `[MODE: EDITING #${proj.id}]`;
-    }
+    saveLabel.textContent = 'Save changes';
     if (viewLiveLink) {
       viewLiveLink.href = `/projects/${proj.id}`;
       viewLiveLink.classList.remove('hidden');
@@ -277,9 +273,7 @@
     resetDestination(formGithubUrl, null);
     resetDestination(formLiveUrl, null);
 
-    if (editorModeBadge) {
-      editorModeBadge.textContent = '[MODE: NEW PROJECT]';
-    }
+    saveLabel.textContent = 'Create project';
     if (viewLiveLink) {
       viewLiveLink.href = '#';
       viewLiveLink.classList.add('hidden');
@@ -529,23 +523,6 @@
       if (inFlight) return;
       selectNewProject();
     });
-  }
-
-  async function handleLogout() {
-    if (inFlight) return;
-    inFlight = true;
-    setDisabled(true);
-    try {
-      const error = await logOutAdmin();
-      if (error) showStatus(error, true);
-    } finally {
-      inFlight = false;
-      setDisabled(false);
-    }
-  }
-
-  if (logoutBtn) {
-    onAction(logoutBtn, handleLogout);
   }
 
   renderProjectList();

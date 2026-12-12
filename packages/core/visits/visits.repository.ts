@@ -37,8 +37,9 @@ type Breakdowns = {
   languages: RankedViews[];
   devices: RankedViews[];
 };
+type AudienceBreakdowns = Breakdowns & { countries: RankedViews[]; browsers: RankedViews[] };
 
-export type VisitsOverview = Breakdowns & {
+export type VisitsOverview = AudienceBreakdowns & {
   today: TrafficCounts;
   last7Days: TrafficCounts;
   last30Days: TrafficCounts;
@@ -81,25 +82,37 @@ function oldestDailyDate(now: Date) {
 
 const uniqueVisitors = sql`count(DISTINCT (ip, user_agent))`;
 
-function viewsByDimension(dimension: keyof Breakdowns) {
+function viewsByDimension(dimension: keyof AudienceBreakdowns) {
   return sql`jsonb_agg(jsonb_build_object('label', label, 'views', views) ORDER BY views DESC, label COLLATE "C")
     FILTER (WHERE dimension = ${dimension})`;
 }
 
-const breakdownsByBucket = sql`
-  SELECT bucket, jsonb_build_object(
-    'paths', ${viewsByDimension('paths')}, 'sources', ${viewsByDimension('sources')},
-    'languages', ${viewsByDimension('languages')}, 'devices', ${viewsByDimension('devices')}
-  ) AS breakdowns
-  FROM (
-    SELECT bucket, dimension, label, count(*)::int AS views
-    FROM scoped_visits
-    CROSS JOIN LATERAL (VALUES ('paths', path), ('sources', source), ('languages', language), ('devices', device))
-      AS dimensions(dimension, label)
-    GROUP BY bucket, dimension, label
-  ) AS counts
-  GROUP BY bucket
-`;
+function breakdownsByBucket(scope: 'audience' | 'rollup') {
+  const includeAudience = scope === 'audience';
+  const audienceColumns = includeAudience
+    ? sql`, ('countries', CASE WHEN lower(btrim(country)) NOT IN ('', 'unknown') THEN btrim(country) END),
+            ('browsers', NULLIF(btrim(browser), ''))`
+    : sql``;
+  const audienceFields = includeAudience
+    ? sql`, 'countries', coalesce(${viewsByDimension('countries')}, '[]'::jsonb),
+            'browsers', coalesce(${viewsByDimension('browsers')}, '[]'::jsonb)`
+    : sql``;
+  return sql`
+    SELECT bucket, jsonb_build_object(
+      'paths', ${viewsByDimension('paths')}, 'sources', ${viewsByDimension('sources')},
+      'languages', ${viewsByDimension('languages')}, 'devices', ${viewsByDimension('devices')}${audienceFields}
+    ) AS breakdowns
+    FROM (
+      SELECT bucket, dimension, label, count(*)::int AS views
+      FROM scoped_visits
+      CROSS JOIN LATERAL (VALUES ('paths', path), ('sources', source), ('languages', language), ('devices', device)${audienceColumns})
+        AS dimensions(dimension, label)
+      WHERE label IS NOT NULL
+      GROUP BY bucket, dimension, label
+    ) AS counts
+    GROUP BY bucket
+  `;
+}
 
 export class VisitsRepository {
   constructor(private readonly db: Db) {}
@@ -125,13 +138,13 @@ export class VisitsRepository {
     const query = sql`
       WITH scoped_visits AS (
         SELECT 1 AS bucket, visited_at, (visited_at AT TIME ZONE 'UTC')::date AS date,
-          ip, user_agent, path, source, language, device
+          ip, user_agent, path, source, language, device, country, browser
         FROM ${visits}
         WHERE ${retainedVisits(now)} AND ${gte(visits.visitedAt, firstBoardDate)}
       ), daily AS (
         SELECT date, count(*)::int AS views, (${uniqueVisitors} FILTER (WHERE ip IS NOT NULL))::int AS visitors
         FROM scoped_visits GROUP BY date
-      ), breakdowns AS (${breakdownsByBucket})
+      ), breakdowns AS (${breakdownsByBucket('audience')})
       SELECT ${trafficSince(today)} AS "today",
         ${trafficSince(daysFrom(today, -6))} AS "last7Days",
         ${trafficSince(firstBoardDate)} AS "last30Days",
@@ -156,7 +169,7 @@ export class VisitsRepository {
           onlineNow: number;
           daily: DailyTraffic[];
           priorEvidence: boolean;
-          breakdowns: Breakdowns | null;
+          breakdowns: AudienceBreakdowns | null;
         }>(query),
       { accessMode: 'read only' },
     );
@@ -165,7 +178,7 @@ export class VisitsRepository {
     const { daily, priorEvidence, breakdowns, ...counts } = overview;
     return {
       ...counts,
-      ...(breakdowns ?? { paths: [], sources: [], languages: [], devices: [] }),
+      ...(breakdowns ?? { paths: [], sources: [], languages: [], devices: [], countries: [], browsers: [] }),
       daily: chartDays(today, firstBoardDate, priorEvidence, daily),
     };
   }
@@ -255,7 +268,7 @@ export class VisitsRepository {
             ), daily AS (
               SELECT bucket, count(*)::int AS views, (${uniqueVisitors} FILTER (WHERE ip IS NOT NULL))::int AS visitors
               FROM scoped_visits GROUP BY bucket
-            ), breakdowns AS (${breakdownsByBucket})
+            ), breakdowns AS (${breakdownsByBucket('rollup')})
             INSERT INTO ${visitDailyTotals} (date, views, visitors, breakdowns)
             SELECT bucket, views, visitors, breakdowns FROM daily JOIN breakdowns USING (bucket)
             ON CONFLICT (date) DO NOTHING

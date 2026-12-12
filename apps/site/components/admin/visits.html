@@ -1,31 +1,8 @@
 {{ styles }}
 <main data-visits-board class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 min-h-screen">
   {{ header }}
-  <p id="visit-logout-error" role="alert" class="visit-error" hidden></p>
-  <div class="visit-heading">
-    <div><h1>Visits</h1><p>Public page views. All times are UTC.</p></div>
-    <div><p>Updated at {{ time }} UTC</p><a href="#visit-journal">Visit journal <span aria-hidden="true">↓</span></a></div>
-  </div>
+  <h1 class="visit-heading">Visits</h1>
   {{ traffic }}
-  <section>
-    <h2 class="visit-subhead">Detailed visits</h2>
-    {{ capturePaused }}
-    <div id="visit-overview">{{ overview }}</div>
-  </section>
-  <section class="visit-section visit-journal">
-    <h2 id="visit-journal" tabindex="-1">Visit journal</h2>
-    <p>Detailed visits are kept for 30 days. Filters apply only to the journal.</p>
-    <form method="post" action="/admin/visits" id="visit-filters" autocomplete="off">
-      <label>From<input type="date" name="from"></label>
-      <label>To<input type="date" name="to"></label>
-      <label>IP address<input type="text" name="ip" maxlength="45" spellcheck="false" placeholder="2001:db8::1"></label>
-      <label>Visited path<input type="text" name="path" maxlength="2048" spellcheck="false" placeholder="/projects"></label>
-      <div class="visit-actions"><button type="submit" class="visit-primary">Apply filters</button><button type="button" data-clear>Clear filters</button></div>
-    </form>
-    <h3 id="visit-results-heading" tabindex="-1">Journal results</h3>
-    <p id="visit-status" role="status"></p>
-    <div class="visit-feedback"><p id="visit-error" role="alert">{{ journalError }}</p><button type="button" data-retry {{ retryHidden }}>Try again</button></div>
-    <div id="visit-results">{{ journal }}</div>
-  </section>
+  {{ overview }}
 </main>
 {{ script }}

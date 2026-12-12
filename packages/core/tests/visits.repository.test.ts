@@ -308,6 +308,47 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     expect(totals).toEqual([{ breakdowns }]);
   });
 
+  test('ranks countries and browsers from current-window visits only', async () => {
+    for (const [at, country, browser] of [
+      ['2026-03-01T11:59:59.999Z', 'Expired', 'Expired'],
+      ['2026-03-01T12:00:00.000Z', 'Outside board', 'Outside board'],
+      ['2026-03-02T00:00:00.000Z', 'Zebra', 'Chrome'],
+      ['2026-03-15T00:00:00.000Z', 'Brazil', 'Safari'],
+      ['2026-03-15T00:00:00.001Z', ' Brazil ', 'Safari'],
+      ['2026-03-31T12:00:00.000Z', 'Austria', 'Firefox'],
+      ['2026-03-31T12:00:00.001Z', 'Future', 'Future'],
+    ]) {
+      const id = await visit(at, { browser });
+      await repository.setGeography(id, { country, city: null });
+    }
+
+    const { countries, browsers } = await repository.getOverview(now);
+    expect(countries).toEqual([
+      { label: 'Brazil', views: 2 },
+      { label: 'Austria', views: 1 },
+      { label: 'Zebra', views: 1 },
+    ]);
+    expect(browsers).toEqual([
+      { label: 'Safari', views: 2 },
+      { label: 'Chrome', views: 1 },
+      { label: 'Firefox', views: 1 },
+    ]);
+  });
+
+  test('returns empty audience breakdowns without visits or known country and browser labels', async () => {
+    expect(await repository.getOverview(now)).toMatchObject({ countries: [], browsers: [] });
+    for (const country of [null, '', '  ', ' Unknown ', 'UNKNOWN']) {
+      const id = await visit(now.toISOString(), { browser: '' });
+      await repository.setGeography(id, { country, city: null });
+    }
+
+    expect(await repository.getOverview(now)).toMatchObject({
+      last30Days: { views: 5, visitors: 1 },
+      countries: [],
+      browsers: [],
+    });
+  });
+
   test('filters exact address and path over inclusive journal dates before paginating and breaks ties by id', async () => {
     const first = await visit('2026-03-11T00:00:00.000Z', { path: '/project' });
     const ties: number[] = [];
