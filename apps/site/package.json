@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "css:build": "tailwindcss -c tailwind.config.js -i ./styles/tailwind.css -o ./public/assets/tailwind.css --minify",
-    "dev": "bun run css:build && bun --hot server.ts",
+    "dev": "bun run css:build && bun --watch server.ts",
     "start": "bun run css:build && bun server.ts",
     "lint": "biome check .",
     "format": "biome check --write ."

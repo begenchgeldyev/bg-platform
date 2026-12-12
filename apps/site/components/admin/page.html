@@ -34,24 +34,14 @@
     <!-- Right Column: Project Editor -->
     <section class="lg:col-span-7 xl:col-span-8 space-y-6">
       <div class="border border-outline-variant/40 bg-surface-container-lowest/80 p-6 md:p-8 space-y-6">
-        <!-- Editor Header -->
-        <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant/30">
-          <div class="flex items-center gap-3">
-            <span id="admin-editor-mode-badge" class="font-mono text-xs uppercase tracking-[0.2em] text-on-surface-variant font-bold">
-              [MODE: NEW PROJECT]
-            </span>
-          </div>
-          <div class="flex items-center gap-3">
-            <a
-              id="admin-view-live-link"
-              href="#"
-              target="_blank"
-              class="hidden font-mono text-xs text-on-surface-variant hover:text-white hover:underline uppercase tracking-wider flex items-center gap-1">
-              <span>View project page</span>
-              <span class="material-symbols-outlined text-sm" aria-hidden="true">open_in_new</span>
-            </a>
-          </div>
-        </div>
+        <a
+          id="admin-view-live-link"
+          href="#"
+          target="_blank"
+          class="hidden ml-auto w-fit text-sm text-on-surface-variant hover:text-white hover:underline flex items-center gap-1">
+          <span>View project page</span>
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">open_in_new</span>
+        </a>
 
         <!-- Status / Feedback Banner -->
         <div id="admin-editor-status" role="alert" class="hidden font-mono text-xs p-3.5 leading-relaxed"></div>
@@ -237,7 +227,7 @@
                 type="button"
                 class="border border-primary-container/60 bg-primary-container/15 text-primary hover:bg-primary-container/25 hover:border-primary-container/90 px-6 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.2em] transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                 <span class="material-symbols-outlined text-sm font-bold" aria-hidden="true">save</span>
-                <span>Save Project</span>
+                <span id="admin-save-label">Create project</span>
               </button>
               <button
                 id="admin-reset-btn"

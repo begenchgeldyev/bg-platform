@@ -39,7 +39,7 @@ The motion checks below use that site; the Admin Visits fixture starts its own
 loopback server. The manual form for the site-dependent scripts:
 
 ```sh
-PORT=8625 bun --hot apps/site/server.ts
+PORT=8625 bun --watch apps/site/server.ts
 export SITE_URL=http://localhost:8625
 export PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs
 export CHROMIUM_PATH=/usr/bin/chromium
@@ -82,15 +82,17 @@ the real running animation, not substituted text or slowed production timers.
 Run the focused Bun tests from the repository root. They probe anonymous page
 and Resume PDF counting, completed public responses (including `304`), paused
 detailed collection without IP extraction, proxy trust, nonblocking writes,
-maintenance scheduling, and the Admin access and journal contract. GeoIP uses
-stubbed fetch; the tests do not contact the provider:
+maintenance scheduling, and Admin access. Controller tests verify that GET shows
+escaped Audience aggregates, omits Countries when none are known, and does not
+read or expose raw visits. The authorized journal POST contract still works.
+GeoIP uses stubbed fetch; the tests do not contact the provider:
 
 ```sh
 bun test apps/site/site-fetch.test.ts apps/site/app-container.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
 ```
 
 Detailed capture is off by default, including in local preview. Anonymous counts
-continue with detailed capture off. To exercise the journal with recorded visits,
+continue with detailed capture off. To exercise detailed collection with recorded visits,
 run a separate local site against a migrated disposable database with
 `VISITS_ENABLED=1`, `VISITS_GEOIP_ENABLED=0`, and `VISITS_TRUST_CADDY` unset for
 direct access. Use synthetic requests; do not enable recording against the shared
@@ -139,8 +141,14 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium 
 ```
 
 It binds to `127.0.0.1` on an ephemeral port, uses synthetic repositories and an
-injected access decision, and blocks off-origin requests and unexpected POSTs.
-It checks Projects/Visits navigation, anonymous totals, details, keyboard paging,
-exact filters, retry, narrow viewport wrapping, empty state and access loss.
+injected access decision, and blocks off-origin requests and methods other than
+GET and HEAD. It checks Projects/Visits navigation, 30-day traffic charts,
+rankings and totals, and keyboard navigation across traffic periods and their
+boundaries. On the current period it checks Audience estimates and ranks for
+referring sites, countries, devices, browsers and site languages using fictional
+traffic, along with keyboard disclosure of daily estimates. Historical and
+paused empty views omit Audience. It also checks narrow viewport overflow,
+populated paused state, denied metrics, and login and access-denied views. The
+journal is neither rendered nor read.
 The fixture does not test production routing, authentication, PostgreSQL, or any
 live provider request; it makes no Admin mutations.
