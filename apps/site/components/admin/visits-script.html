@@ -1,4 +1,219 @@
 <script>
-  addEventListener('pagehide', () => document.querySelector('[data-visits-board]').replaceChildren(), { once: true });
+(() => {
+  const board = document.querySelector('[data-visits-board]');
+  const journal = board.querySelector('#visit-journal');
   addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  if (!journal) {
+    addEventListener('pagehide', () => board.replaceChildren(), { once: true });
+    return;
+  }
+
+  const dialog = journal.querySelector('dialog');
+  const toggle = journal.querySelector('#visit-filter-toggle');
+  const count = journal.querySelector('#visit-filter-count');
+  const form = dialog.querySelector('form');
+  const submit = form.querySelector('[type=submit]');
+  const filterError = form.querySelector('#visit-filter-error');
+  const results = journal.querySelector('#visit-results');
+  const status = journal.querySelector('#visit-status');
+  const error = journal.querySelector('#visit-error');
+  const retry = journal.querySelector('[data-retry]');
+  let applied = {};
+  let pending;
+  let failed;
+  let expanded;
+
+  function clearFilterError() {
+    for (const input of form.querySelectorAll('[aria-invalid]')) {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+    filterError.textContent = '';
+    submit.textContent = 'Apply filters';
+  }
+
+  function clearFeedback() {
+    error.textContent = '';
+    retry.hidden = true;
+    failed = null;
+  }
+
+  function closeHistory() {
+    if (!expanded) return;
+    pending?.abort();
+    expanded.setAttribute('aria-expanded', 'false');
+    expanded.textContent = 'History';
+    const row = document.getElementById(expanded.getAttribute('aria-controls'));
+    if (row) {
+      row.hidden = true;
+      row.querySelector('[data-history]').replaceChildren();
+    }
+    expanded = null;
+  }
+
+  function purge() {
+    pending?.abort();
+    dialog.close();
+    form.reset();
+    applied = {};
+    count.textContent = '';
+    clearFilterError();
+    expanded = null;
+    clearFeedback();
+    results.replaceChildren();
+    board.replaceChildren();
+  }
+  addEventListener('pagehide', purge, { once: true });
+
+  async function load(filter, focus = true) {
+    pending?.abort();
+    const isHistory = filter.visitId !== undefined;
+    const filtering = dialog.open;
+    const request = new AbortController();
+    const cancelled = () => request.signal.aborted || (filtering && !dialog.open);
+    let submitLabel = 'Apply filters';
+    if (filtering) {
+      clearFilterError();
+      submit.textContent = 'Applying…';
+      submit.disabled = true;
+    } else if (!isHistory) {
+      closeHistory();
+      results.replaceChildren();
+      clearFeedback();
+      status.textContent = 'Loading visits…';
+    }
+    const target = isHistory ? document.getElementById(`visit-${filter.visitId}`).querySelector('[data-history]') : results;
+    if (isHistory) target.textContent = 'Loading history…';
+    pending = request;
+    toggle.disabled = !filtering;
+    target.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch('/admin/visits', {
+        method: 'POST', cache: 'no-store', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(filter), signal: request.signal
+      });
+      if (cancelled()) return;
+      if (response.status === 401 || response.status === 403) {
+        purge();
+        if (response.status === 401) location.replace('/admin/visits');
+        else board.innerHTML = '<p role="alert">Access denied. <a href="/admin/visits">Return to Visits</a></p>';
+        return;
+      }
+      if (response.status === 400 && filtering) {
+        const data = await response.json();
+        if (cancelled()) return;
+        filterError.textContent = data.message;
+        const input = form.elements.namedItem(data.field);
+        if (input) {
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', 'visit-filter-error');
+          input.focus();
+        }
+        return;
+      }
+      if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) throw new Error();
+      const fragment = await response.text();
+      if (cancelled()) return;
+      if (!isHistory) {
+        applied = filter;
+        expanded = null;
+        clearFeedback();
+        const active = Object.keys(filter).filter(key => key !== 'page').length;
+        count.textContent = active ? String(active) : '';
+        if (filtering) dialog.close();
+      }
+      target.innerHTML = fragment;
+      if (!isHistory) results.scrollTop = 0;
+      if (focus) target.focus();
+    } catch {
+      if (cancelled()) return;
+      if (filtering) {
+        filterError.textContent = 'Couldn’t load visits.';
+        submitLabel = 'Try again';
+      } else if (isHistory) {
+        target.innerHTML = `<p role="alert">Couldn’t load history.</p><button type="button" data-page="${filter.page}">Try again</button>`;
+        if (focus) target.focus();
+      } else {
+        error.textContent = 'Couldn’t load visits.';
+        failed = filter;
+        retry.hidden = false;
+        if (focus) retry.focus();
+      }
+    } finally {
+      if (pending === request) {
+        submit.disabled = false;
+        submit.textContent = submitLabel;
+        target.removeAttribute('aria-busy');
+        toggle.disabled = false;
+        status.textContent = '';
+        pending = null;
+      }
+    }
+  }
+
+  dialog.addEventListener('pointerdown', event => {
+    if (event.target !== dialog || event.button !== 0) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open && submit.disabled) pending?.abort();
+  });
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const fields = [...new FormData(form)].map(([key, value]) => [key, value.trim()]);
+    load(Object.fromEntries(fields.filter(([, value]) => value)));
+  });
+  form.addEventListener('input', () => {
+    pending?.abort();
+    clearFilterError();
+  });
+
+  function activate(button) {
+    if (button === toggle) {
+      clearFilterError();
+      for (const input of form.querySelectorAll('input')) input.value = applied[input.name] ?? '';
+      dialog.showModal();
+    } else if (button.hasAttribute('data-dismiss')) dialog.close();
+    else if (button.type === 'submit') form.requestSubmit(button);
+    else if (button.hasAttribute('data-clear')) {
+      form.reset();
+      load({});
+    } else if (button === retry) load(failed);
+    else if (button.hasAttribute('data-refresh')) load(applied);
+    else if (button.hasAttribute('data-page')) {
+      const filter = { ...applied, page: Number(button.dataset.page) };
+      if (button.closest('[data-history]')) filter.visitId = Number(expanded.dataset.detail);
+      load(filter);
+    } else if (button.hasAttribute('data-detail')) {
+      const wasOpen = expanded === button;
+      closeHistory();
+      if (wasOpen) return;
+      expanded = button;
+      button.setAttribute('aria-expanded', 'true');
+      button.textContent = 'Hide history';
+      document.getElementById(button.getAttribute('aria-controls')).hidden = false;
+      load({ ...applied, page: 1, visitId: Number(button.dataset.detail) }, false);
+    }
+  }
+  journal.addEventListener('mousedown', event => {
+    const button = event.target.closest('button:enabled');
+    if (event.button !== 0 || !button) return;
+    event.preventDefault();
+    button.focus({ preventScroll: true });
+    activate(button);
+  });
+  journal.addEventListener('click', event => {
+    const button = event.target.closest('button:enabled');
+    if (!button) return;
+    event.preventDefault();
+    if (event.detail === 0) activate(button);
+  });
+  load({}, false);
+})();
 </script>

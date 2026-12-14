@@ -8,6 +8,7 @@ const pageNames = new Map([
   ['/', 'Home'],
   ['/projects', 'Projects'],
   ['/resume', 'Resume'],
+  ['/privacy', 'Privacy'],
 ]);
 const count = (value: number) => value.toLocaleString('en-US');
 
@@ -35,50 +36,77 @@ export function trafficPeriod(now: Date, requestedOffset: string | null) {
   };
 }
 
+type PageTraffic = { name: string; path: string; daily: number[]; views: number };
+
+const viewCount = (n: number) => `${count(n)} ${n === 1 ? 'view' : 'views'}`;
+
+function calendarSummary(page: PageTraffic, dates: string[], total: number) {
+  const peak = Math.max(...page.daily);
+  const peakDay = dates[page.daily.indexOf(peak)];
+  const active = page.daily.filter(Boolean).length;
+  const percent = total ? (100 * page.views) / total : 0;
+  const share = percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`;
+  return {
+    views: viewCount(page.views),
+    scope: `${page.path || 'Sitewide'} · ${share} of page views`,
+    activity: `${active} active ${active === 1 ? 'day' : 'days'}`,
+    note: peak
+      ? `Peak on ${dateLabel.format(new Date(peakDay))} · ${viewCount(peak)}. Blank dates have no views.`
+      : 'No page views in this period.',
+  };
+}
+
+function calendarDays(dates: string[], daily: number[]) {
+  const peak = Math.max(...daily);
+  const firstColumn = ((new Date(dates[0]).getUTCDay() + 6) % 7) + 1;
+  return dates
+    .map((day, i) => {
+      const date = new Date(day);
+      const label = i === 0 || date.getUTCDate() === 1 ? dateLabel.format(date) : date.getUTCDate();
+      const state = !daily[i] ? 'empty' : daily[i] === peak ? 'peak' : 'active';
+      const column = i === 0 ? ` style="grid-column:${firstColumn}"` : '';
+      return `<li data-state="${state}"${column}><time datetime="${day}" aria-label="${historicalDateLabel.format(date)}">${label}</time><b>${count(daily[i])}</b></li>`;
+    })
+    .join('');
+}
+
 export function renderTraffic({ dates, current, previousAttrs, nextAttrs }: ReturnType<typeof trafficPeriod>, rows: DailyMetric[]) {
-  const daily = dates.map((day) => ({ day, label: dateLabel.format(new Date(day)), views: 0 }));
-  const pages = new Map<string, { name: string; views: number }>();
+  const all: PageTraffic = { name: 'All pages', path: '', daily: dates.map(() => 0), views: 0 };
+  const pages = new Map<string, PageTraffic>();
   let downloads = 0;
   for (const { day, path, hits, projectName } of rows) {
-    const entry = daily.find((item) => item.day === day);
-    if (!entry) continue;
+    const index = dates.indexOf(day);
+    if (index < 0) continue;
     if (path === '/resume.pdf') {
       downloads += hits;
       continue;
     }
-    entry.views += hits;
-    const page = pages.get(path) ?? { name: projectName || pageNames.get(path) || path, views: 0 };
+    const page = pages.get(path) ?? { name: projectName || pageNames.get(path) || path, path, daily: dates.map(() => 0), views: 0 };
+    page.daily[index] += hits;
     page.views += hits;
     pages.set(path, page);
+    all.daily[index] += hits;
+    all.views += hits;
   }
 
-  const total = daily.reduce((sum, day) => sum + day.views, 0);
-  const last = daily[daily.length - 1];
-  const pageViews = current ? { today: last.views, last30Days: total } : undefined;
-  const peak = Math.max(...daily.map((day) => day.views), 1);
-  const ranking = Array.from(pages.entries()).sort(([, a], [, b]) => b.views - a.views || a.name.localeCompare(b.name));
+  const pageViews = current ? { today: all.daily[dates.length - 1], last30Days: all.views } : undefined;
+  const ranking = [...pages.values()].sort((a, b) => b.views - a.views || a.name.localeCompare(b.name));
   const rangeLabel = current ? dateLabel : historicalDateLabel;
   const report = {
-    first: rangeLabel.format(new Date(daily[0].day)),
-    last: rangeLabel.format(new Date(last.day)),
-    total: count(total),
-    downloads: count(downloads),
+    first: rangeLabel.format(new Date(dates[0])),
+    last: rangeLabel.format(new Date(dates[dates.length - 1])),
     previousAttrs,
     nextAttrs,
-    bars: daily
-      .map(
-        ({ day, label, views }) =>
-          `<li${views ? '' : ' class="visit-zero"'}><time datetime="${day}">${label}</time><b>${count(views)}</b><i aria-hidden="true" style="--share:${views / peak}"></i></li>`,
-      )
+    downloads: count(downloads),
+    ...calendarSummary(all, dates, all.views),
+    days: calendarDays(dates, all.daily),
+    picker: [all, ...ranking]
+      .map((page) => {
+        const summary = calendarSummary(page, dates, all.views);
+        const data = Bun.escapeHTML(JSON.stringify({ ...summary, daily: page.daily }));
+        return `<button type="button" aria-pressed="${page === all}" aria-controls="traffic-calendar" data-calendar="${data}"><span>${Bun.escapeHTML(page.name)}</span><strong>${count(page.views)}</strong></button>`;
+      })
       .join(''),
-    ranking:
-      ranking
-        .map(([path, page]) => {
-          const share = total ? (100 * page.views) / total : 0;
-          const route = path === page.name ? '' : `<span>${Bun.escapeHTML(path)}</span>`;
-          return `<li><div><b>${Bun.escapeHTML(page.name)}</b>${route}</div><div><strong>${count(page.views)}</strong><span>${Math.round(share)}%</span></div><i aria-hidden="true" style="width:${share}%"></i></li>`;
-        })
-        .join('') || '<li class="text-on-surface-variant">No public pages were viewed in this period.</li>',
   };
   return { pageViews, report };
 }

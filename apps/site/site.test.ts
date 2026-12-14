@@ -95,7 +95,7 @@ describe('disabled Logs', () => {
   });
 
   test.each(['en', 'ru'] as const)('has no navigation link or prerender entry on enabled pages (%s)', async (lang) => {
-    for (const pathname of ['/', '/resume', '/projects']) {
+    for (const pathname of ['/', '/resume', '/projects', '/privacy']) {
       const response = await renderPage(pathname, lang);
       expect(response?.status).toBe(200);
       const html = await (response as Response).text();
@@ -142,6 +142,27 @@ async function extractFooter(markup: string) {
   return { footerCount, footerText, links: links.map((link) => ({ ...link, text: link.text.trim() })) };
 }
 
+describe('visit privacy notice', () => {
+  test.each(['en', 'ru'] as const)('explains visit recording and optional location lookup in %s', async (lang) => {
+    const response = await renderPage('/privacy', lang);
+    expect(response?.status).toBe(200);
+    const html = await response?.text();
+    const main = html?.split('<main')[1]?.split('</main>')[0] ?? '';
+    for (const phrase of [
+      'IP',
+      'User-Agent',
+      'FreeIPAPI',
+      lang === 'ru' ? 'Сайт хранит записи о посещениях 30 дней' : 'The site keeps detailed visits for 30 days',
+      lang === 'ru' ? '12 месяцев' : '12 months',
+    ]) {
+      expect(main).toContain(phrase);
+    }
+    expect(main).not.toContain('<dialog');
+    expect(main).not.toContain('{{');
+    expect(html).toContain(`lang="${lang}"`);
+  });
+});
+
 describe('shared footer', () => {
   test.each(['en', 'ru'] as const)('every page ships the same email/social footer (%s)', async (lang) => {
     const homeResponse = await renderPage('/', lang);
@@ -152,7 +173,7 @@ describe('shared footer', () => {
     expect(homeFooter).toContain('data-copy-email="begenchgeldyev@gmail.com"');
     expect(homeFooter).toContain('id="email-copy-status"');
 
-    for (const pathname of ['/', '/resume', '/projects']) {
+    for (const pathname of ['/', '/resume', '/projects', '/privacy']) {
       const response = await renderPage(pathname, lang);
       expect(response?.status).toBe(200);
       const html = await (response as Response).text();
@@ -167,6 +188,7 @@ describe('shared footer', () => {
       expect(links).toEqual([
         { href: 'https://github.com/begenchgeldyev', text: 'GitHub', target: '_blank', rel: 'noopener noreferrer' },
         { href: 'https://linkedin.com/in/begench-geldyev', text: 'LinkedIn', target: '_blank', rel: 'noopener noreferrer' },
+        { href: '/privacy', text: lang === 'ru' ? 'Конфиденциальность' : 'Privacy', target: null, rel: null },
       ]);
       expect(footerText).not.toMatch(/©|copyright|resume|резюме|\.pdf/i);
     }

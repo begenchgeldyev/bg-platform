@@ -9,7 +9,7 @@ const request = (path: string, init?: RequestInit) => new Request(`https://portf
 const html = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Example': 'kept' } });
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function fixture(visitRecorder?: Pick<VisitRecorder, 'recordPage'>, trustCaddy = false) {
+function fixture(visitRecorder: Pick<VisitRecorder, 'recordPage'>, trustCaddy = false) {
   const project = html('<!doctype html><title>Project</title>');
   const hidden = new Response('Not Found', { status: 404 });
   const calls: Array<[string, number]> = [];
@@ -38,8 +38,9 @@ function recorderFor(record: (input: VisitInput) => Promise<number>) {
   return new VisitRecorder({ record, setGeography: async () => {} });
 }
 
-test.each([false, true])('serves pages without reading visitor IP when collection is paused (trustCaddy=%s)', async (trustCaddy) => {
-  const { fetch, project, counts } = fixture(undefined, trustCaddy);
+test.each([false, true])('reads only the configured IP source for eligible visits (trustCaddy=%s)', async (trustCaddy) => {
+  const addresses: Array<string | null> = [];
+  const { fetch, project, counts } = fixture({ recordPage: (_, _page, ip) => void addresses.push(ip) }, trustCaddy);
   let peerReads = 0;
   let forwardedReads = 0;
   const server = {
@@ -66,12 +67,14 @@ test.each([false, true])('serves pages without reading visitor IP when collectio
   expect(document).toContain('<!DOCTYPE html>');
   expect(document).not.toContain('/api/views');
   expect(await fetch(withForwardedIp('/projects/42'), server)).toBe(project);
-  expect(peerReads).toBe(0);
-  expect(forwardedReads).toBe(0);
+  expect((await fetch(withForwardedIp('/projects/404'), server)).status).toBe(404);
+  expect(peerReads).toBe(trustCaddy ? 0 : 2);
+  expect(forwardedReads).toBe(trustCaddy ? 2 : 0);
+  expect(addresses).toEqual(trustCaddy ? ['203.0.113.1', '203.0.113.1'] : [peer, peer]);
   expect(counts).toEqual(['/resume', '/projects/42']);
 });
 
-test('one observation counts page routes anonymously and records at most one optional detail without owner or bot traffic', async () => {
+test('each eligible page produces one anonymous count and one detailed visit, excluding owners and bots', async () => {
   const previous = process.env.ADMIN_SECRET;
   const secret = 'synthetic-owner-secret';
   process.env.ADMIN_SECRET = secret;

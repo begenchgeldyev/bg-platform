@@ -2,7 +2,7 @@
 
 ## Intent
 
-Consolidate the anonymous site metrics from PR #47 with a private visit journal in Admin, so the owner can inspect both traffic trends and individual visits. Keep existing page and Resume PDF counts. Historical detailed visits cannot be reconstructed; detailed collection starts only when explicitly enabled.
+Consolidate the anonymous site metrics from PR #47 with a private visit journal in Admin, so the owner can inspect both traffic trends and individual visits. Keep existing page and Resume PDF counts. Detailed collection starts with the first eligible page view after deployment. Earlier anonymous counts cannot reconstruct past visits.
 
 Visitors do not have accounts or names in the site. “Who visited” means technical visit details, not a person's verified identity.
 
@@ -43,7 +43,7 @@ Visitors do not have accounts or names in the site. “Who visited” means tech
 
 ## Collection scope
 
-Count a page view anonymously, and record a detailed visit if collection is enabled, only when all of these apply:
+Count a page view anonymously and record a detailed visit when all of these conditions hold.
 
 - the request method is `GET`;
 - the route is a public HTML page, including the home page, Resume, Projects and public Project detail pages;
@@ -52,7 +52,7 @@ Count a page view anonymously, and record a detailed visit if collection is enab
 - the visitor is not the authenticated owner;
 - the visitor is not an obvious automated bot identified by a conservative User-Agent filter.
 
-Analytics observes the completed routing decision. It does not infer a view before the response status and content type are known. A `304` can display a cached page even though it has no body. Each eligible response contributes at most one anonymous page view and one optional detailed visit; the old browser beacon does not record anything. HEAD requests, redirects, hidden-project 404s and other responses are not counted as page views. The existing separately qualified Resume PDF counter remains server-side.
+Analytics observes the completed routing decision. It does not infer a view before the response status and content type are known. A `304` can display a cached page even though it has no body. Each eligible response contributes at most one anonymous page view and one detailed visit; the old browser beacon does not record anything. HEAD requests, redirects, hidden-project 404s and other responses are not counted as page views. The existing separately qualified Resume PDF counter remains server-side.
 
 Server-side collection measures eligible page loads, not guaranteed human attention. In particular, the site's speculative prerendering can produce a page load before navigation is activated. The first version accepts this approximation rather than adding a browser beacon.
 
@@ -152,13 +152,13 @@ The future Pantheon integration should use a separate server-to-server HTTPS rea
 
 Add committed Drizzle migrations and apply them through the existing deployment migration flow. Document any required GeoIP environment variables in the infrastructure example and deployment documentation without adding real credentials.
 
-Apply the Visits migration after PR #47's unchanged migration. Do not reset the existing anonymous totals. Document that earlier page counts came from visible JavaScript-enabled documents and later counts measure eligible server responses. Keep detailed collection off until the public privacy notice is in place and the owner explicitly enables it; GeoIP has its own activation prerequisites. Existing project editing and underlying authorization policies remain unchanged.
+Apply the Visits migration after PR #47's unchanged migration. Do not reset the existing anonymous totals. Document that earlier page counts came from visible JavaScript-enabled documents and later counts measure eligible server responses. Deploy the public privacy notice with detailed collection. GeoIP has its own activation prerequisites. Existing project editing and underlying authorization policies remain unchanged.
 
 ## Verification
 
 Use focused Bun tests and browser checks to establish that:
 
-- eligible public HTML GET responses with `200` and `304` each create exactly one anonymous count regardless of the opt-in flag and exactly one detailed visit when it is on; stale beacons do not increment counts;
+- eligible public HTML GET responses with `200` and `304` each create one anonymous count and one detailed visit. Stale beacons do not increment counts.
 - upgrading a database with PR #47 applied preserves existing page-view and Resume PDF totals;
 - Admin, API, assets, HEAD, redirects, 404s, hidden projects, bots and the authenticated owner are excluded;
 - visited query strings and referrer query strings are not retained;

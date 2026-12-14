@@ -141,6 +141,12 @@ const PAGE_CONFIGS: Record<string, PageConfig> = {
     brandIsLink: false,
     selectionTextClass: 'selection:text-on-primary-fixed',
   },
+  '/privacy': {
+    title: { en: 'Privacy — Begench Geldyev', ru: 'Конфиденциальность — Begench Geldyev' },
+    fragmentFile: 'privacy.html',
+    brandIsLink: true,
+    headerTerminal: 'panel',
+  },
   '/resume': {
     title: { en: 'Resume — BEGENCH_GELDYEV@ROOT:~$', ru: 'Резюме — BEGENCH_GELDYEV@ROOT:~$' },
     fragmentFile: 'resume.html',
@@ -261,6 +267,7 @@ async function renderHeader(config: LayoutConfig, lang: Lang) {
 
 async function renderFooter(lang: Lang) {
   return renderComponentTemplate('footer.html', {
+    privacyLabel: t(lang, 'privacyLabel'),
     copyEmailLabel: t(lang, 'copyEmailLabel'),
     copyEmailSuccess: t(lang, 'copyEmailSuccess'),
     copyEmailFailure: t(lang, 'copyEmailFailure'),
