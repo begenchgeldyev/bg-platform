@@ -13,6 +13,8 @@ export * from './auth/session';
 export * from './DIContainer';
 export * from './db';
 export { type DailyMetric, MetricsRepository } from './db/metrics';
+export { type Activity, activitySummary, midnight, TOMSK, tomskDay } from './portfolio/activity';
+export { type PortfolioQuery, PortfolioRepository } from './portfolio/repository';
 export { type Project, type ProjectInput, ProjectsRepository } from './project/project.repository';
 export {
   JOURNAL_PAGE_SIZE,

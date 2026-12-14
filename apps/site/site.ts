@@ -3,6 +3,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { getClientBundle } from './client-bundle';
 import { assetResponse, CONTENT_CACHE_CONTROL, ContentAssets, isNotModified, rewriteAssetUrls } from './content-assets';
 import { type Lang, localizedFragmentFile, resolveLang, t } from './i18n';
+import { profilesEnabled } from './portfolio/capture';
 
 type NavKey = 'projects' | 'resume';
 
@@ -241,6 +242,9 @@ async function renderHeader(config: LayoutConfig, lang: Lang) {
 <script>
   document.querySelectorAll('[data-lang]').forEach((el) => {
     const switchTo = async () => {
+      if (el.dataset.lang !== document.documentElement.lang) {
+        document.dispatchEvent(new CustomEvent('portfolio-language', { detail: el.dataset.lang }));
+      }
       await fetch('/api/lang', { method: 'POST', body: el.dataset.lang });
       location.reload();
     };
@@ -265,17 +269,43 @@ async function renderHeader(config: LayoutConfig, lang: Lang) {
   });
 }
 
-async function renderFooter(lang: Lang) {
+async function renderFooter(lang: Lang, publicPage = true) {
   return renderComponentTemplate('footer.html', {
     privacyLabel: t(lang, 'privacyLabel'),
+    activityScript: publicPage && profilesEnabled ? '<script defer src="/public/activity.js"></script>' : '',
     copyEmailLabel: t(lang, 'copyEmailLabel'),
     copyEmailSuccess: t(lang, 'copyEmailSuccess'),
     copyEmailFailure: t(lang, 'copyEmailFailure'),
   });
 }
 
+function privacyInfo(lang: Lang) {
+  if (!profilesEnabled)
+    return lang === 'ru'
+      ? 'Подробный сбор и запись диалогов на сайте отключены.'
+      : 'Detailed collection and conversation storage on this site are off.';
+  const ru = lang === 'ru';
+  const info = ru
+    ? 'Случайная cookie этого сайта действует 30 дней. Чтобы понять, как посетители используют портфолио, мы сохраняем IP, сведения о браузере и устройстве, страницы, источники, клики, активное время и полные вопросы и ответы в Терминале на 30 дней.'
+    : 'A random first-party cookie lasts 30 days. To understand how visitors use the portfolio we keep IP addresses, browser and device details, pages, sources, clicks, active time and full Terminal questions and replies for 30 days.';
+  if (process.env.VISITS_GEOIP_ENABLED !== '1') return info;
+  return (
+    info +
+    (ru
+      ? ' Для определения страны и города передаём IP сервису FreeIPAPI. Сервис может сохранять запросы.'
+      : ' We send the IP address to FreeIPAPI to estimate country and city. The service may log requests.')
+  );
+}
 function terminalBodyCopy(lang: Lang) {
-  return { terminalIntro: t(lang, 'terminalIntro'), terminalPromptLabel: t(lang, 'terminalPromptLabel') };
+  const message =
+    lang === 'ru'
+      ? 'Вопросы и ответы хранятся 30 дней. Их могут читать владелец сайта и его ИИ-ассистент Зевс.'
+      : 'Questions and replies are saved for 30 days. The site owner and Zeus, his AI assistant, can read them.';
+  return {
+    recordingNotice: profilesEnabled ? `<p class="text-[13px] text-on-surface-variant mt-2">${message}</p>` : '',
+    terminalIntro: t(lang, 'terminalIntro'),
+    terminalPromptLabel: t(lang, 'terminalPromptLabel'),
+  };
 }
 
 function renderTerminalFullscreenButton(lang: Lang) {
@@ -299,7 +329,7 @@ async function renderLayout(config: LayoutConfig, content: string, lang: Lang) {
   const selectionTextClass = config.selectionTextClass ?? 'selection:text-on-primary-container';
   return renderComponentTemplate('document.html', {
     content,
-    footer: await renderFooter(lang),
+    footer: await renderFooter(lang, config.pageTransitions !== false),
     header: await renderHeader(config, lang),
     lang,
     pageTransitions: config.pageTransitions === false ? '' : await renderComponentTemplate('page-transitions.html'),
@@ -373,7 +403,8 @@ export async function renderPage(pathname: string, lang: Lang, req?: Request): P
     return new Response('Not Found', { status: 404 });
   }
 
-  const content = await resolveIncludes(await renderAssetUrls(await fragment.text()), {
+  const source = await renderAssetUrls(await fragment.text());
+  const content = await resolveIncludes(pathname === '/privacy' ? fillTemplate(source, { collectionInfo: privacyInfo(lang) }) : source, {
     ...terminalBodyCopy(lang),
     terminalTitle: t(lang, 'terminalTitle'),
     terminalFullscreenButton: pathname === '/' ? await renderTerminalFullscreenButton(lang) : '',

@@ -95,3 +95,45 @@ export const visitDailyTotals = pgTable('visit_daily_totals', {
   visitors: integer('visitors').notNull(),
   breakdowns: jsonb('breakdowns').notNull(),
 });
+
+export const portfolioSegments = pgTable('portfolio_segments', {
+  id: serial('id').primaryKey(),
+  starts: timestamp('starts', { withTimezone: true }).notNull().unique(),
+  zone: text('zone').notNull(),
+  profiles: boolean('profiles').notNull(),
+});
+
+export const portfolioEvents = pgTable(
+  'portfolio_events',
+  {
+    profile: text('profile').notNull(),
+    id: text('id').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    kind: text('kind').notNull(),
+    path: text('path').notNull(),
+    data: jsonb('data').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.profile, t.id] }), index('portfolio_time').on(t.at), index('portfolio_profile').on(t.profile, t.at)],
+);
+
+export const portfolioCounters = pgTable(
+  'portfolio_counters',
+  {
+    segment: integer('segment').notNull(),
+    day: date('day').notNull(),
+    path: text('path').notNull(),
+    hits: integer('hits').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.segment, t.day, t.path] })],
+);
+
+export const portfolioDays = pgTable(
+  'portfolio_days',
+  {
+    segment: integer('segment').notNull(),
+    day: date('day').notNull(),
+    partial: boolean('partial').notNull().default(false),
+    totals: jsonb('totals'),
+  },
+  (t) => [primaryKey({ columns: [t.segment, t.day] })],
+);

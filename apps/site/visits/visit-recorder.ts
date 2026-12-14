@@ -20,7 +20,7 @@ function deviceFor(userAgent: string): string {
   return /\b(?:Windows|Macintosh|Linux|CrOS)\b/i.test(userAgent) ? 'Desktop' : 'Unknown';
 }
 
-function snapshotVisit(req: Request, { path, userAgent }: PublicPageView, peerIp: string | null): VisitInput {
+export function snapshotVisit(req: Request, { path, userAgent }: PublicPageView, peerIp: string | null): VisitInput {
   return {
     ip: peerIp === null ? null : normalizeIp(peerIp),
     path,

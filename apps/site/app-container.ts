@@ -1,4 +1,15 @@
-import { Container, canAccess, db, MetricsRepository, ProjectsRepository, projectAccess, resolveEmail, VisitsRepository } from '@bg/core';
+import {
+  Container,
+  canAccess,
+  db,
+  MetricsRepository,
+  PortfolioRepository,
+  ProjectsRepository,
+  projectAccess,
+  resolveEmail,
+  tomskDay,
+  VisitsRepository,
+} from '@bg/core';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
 import { AskController } from './ask/ask.controller';
@@ -8,6 +19,9 @@ import { AuthController } from './auth/auth.controller';
 import { createContributionsCache, createGitHubContributionsFetcher, GITHUB_USER } from './contributions/contributions';
 import { ContributionsController } from './contributions/contributions.controller';
 import { createRateLimiter } from './http/rate-limit';
+import { PantheonApi } from './portfolio/api';
+import { Capture, geoEnabled, profilesEnabled } from './portfolio/capture';
+import { Operations } from './portfolio/operations';
 import { ProjectController } from './project/project.controller';
 import { createAnonymousTraffic } from './visits/anonymous-traffic';
 import { createGeoIpLookup } from './visits/geo-ip';
@@ -27,6 +41,7 @@ export function registerVisitRecorder(
 
 export const container = new Container();
 export const trustCaddy = process.env.VISITS_TRUST_CADDY === '1';
+export const visitsEnabled = profilesEnabled;
 
 container.registerFactory(ProjectsRepository, () => {
   return new ProjectsRepository(db);
@@ -34,8 +49,42 @@ container.registerFactory(ProjectsRepository, () => {
 
 container.registerFactory(VisitsRepository, () => new VisitsRepository(db));
 container.registerFactory(MetricsRepository, () => new MetricsRepository(db));
-export const anonymousTraffic = createAnonymousTraffic(container.resolve(MetricsRepository));
-registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
+export const portfolio = new PortfolioRepository(db);
+const zone = process.env.PORTFOLIO_ZONE === 'UTC' ? 'UTC' : 'Asia/Tomsk';
+let active: Promise<unknown> | undefined;
+export function activate() {
+  active ??= portfolio.activate(visitsEnabled, zone).catch((error) => {
+    active = undefined;
+    throw error;
+  });
+  return active;
+}
+export const anonymousTraffic = createAnonymousTraffic(container.resolve(MetricsRepository), () => new Date(), {
+  day: (at) => tomskDay(at, zone),
+  record: async (path, hits, at) => {
+    await activate();
+    await portfolio.record(path, hits, at);
+  },
+});
+export const capture = visitsEnabled
+  ? new Capture(portfolio, process.env.VISITS_PROFILE_SECRET ?? '', geoEnabled ? createGeoIpLookup() : undefined, trustCaddy)
+  : undefined;
+const model = createAskModel();
+function openOperations() {
+  const file = process.env.PANTHEON_JOURNAL;
+  if (!file || !process.env.PANTHEON_EVENTS_TOKEN || process.env.PANTHEON_EVENTS_TOKEN.length < 32) return;
+  try {
+    return new Operations(file);
+  } catch {
+    console.warn('Operational journal unavailable');
+  }
+}
+const operations = openOperations();
+export const pantheon = new PantheonApi(portfolio, operations, model, {
+  analytics: process.env.PANTHEON_ANALYTICS_TOKEN,
+  'terminal-events': process.env.PANTHEON_EVENTS_TOKEN,
+  'model-check': process.env.PANTHEON_CHECK_TOKEN,
+});
 
 container.registerFactory(ProjectController, (c) => {
   return new ProjectController(c.resolve(ProjectsRepository), projectAccess);
@@ -55,12 +104,18 @@ container.registerFactory(AdminVisitsController, (c) => {
     canReadMetrics: async (req) => Boolean(resolveEmail(req)) && canAccess(req, { actions: 'read', resource: 'metrics' }),
     projectAccess,
     trustCaddy,
+    visitsEnabled,
+    portfolio,
   });
 });
 
 container.registerFactory(AskController, (c) => {
   return new AskController({
-    model: createAskModel(),
+    model,
+    observe(req, turn) {
+      if (turn.outcome !== 'cancelled') operations?.record('visitor', turn.outcome, turn.at);
+      capture?.turn(req, turn);
+    },
     rateLimiter: createRateLimiter({ limit: 10, windowMs: 10 * 60 * 1000 }),
     loadResumeText,
     listPublicProjects: () => c.resolve(ProjectsRepository).list({ includeHidden: false }),

@@ -40,10 +40,13 @@ services:
         BUN_IMAGE: ${BUN_IMAGE:-oven/bun:1}
     image: begenchgeldyev-site:${GIT_SHA:-local}
     restart: unless-stopped
+    volumes:
+      - terminal-operations:/var/lib/terminal-operations
     env_file:
       - ./site.env
     environment:
       NODE_ENV: production
+      PANTHEON_JOURNAL: /var/lib/terminal-operations/events.sqlite
       VISITS_TRUST_CADDY: "1"
     depends_on:
       postgres:
@@ -76,6 +79,7 @@ services:
       - begenchgeldyev-network
 
 volumes:
+  terminal-operations:
   pgdata:
   caddy-data:
   caddy-config:

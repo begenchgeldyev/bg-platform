@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { Container, db, type VisitGeography, type VisitInput, VisitsRepository } from '@bg/core';
-import { registerVisitRecorder, container as siteContainer } from './app-container';
+import { capture, registerVisitRecorder, visitsEnabled } from './app-container';
 import { VisitRecorder } from './visits/visit-recorder';
 
-test('the site always provides a visit recorder', () => {
-  expect(siteContainer.resolve(VisitRecorder)).toBeInstanceOf(VisitRecorder);
+test('the site enables profile capture only when the expanded collection is configured', () => {
+  expect(Boolean(capture)).toBe(visitsEnabled);
 });
 
 class VisitStore extends VisitsRepository {

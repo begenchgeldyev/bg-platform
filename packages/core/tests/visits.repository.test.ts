@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { migrate } from 'drizzle-orm/bun-sql/migrator';
-import { MetricsRepository, ProjectsRepository, type VisitInput, VisitsRepository } from '../index';
+import { MetricsRepository, PortfolioRepository, ProjectsRepository, type VisitInput, VisitsRepository } from '../index';
 
 const databaseUrl = process.env.VISITS_TEST_DATABASE_URL;
 const now = new Date('2026-03-31T12:00:00.000Z');
@@ -626,5 +626,78 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
 
     await repository.rollupAndPrune(now);
     expect(await metrics.list('2025-03-01', '2025-03-31')).toEqual([{ day: '2025-03-31', path: '/', hits: 34, projectName: null }]);
+  });
+});
+
+describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
+  test('Tomsk reports retain distinct profiles across closed days and purge text independently', async () => {
+    const client = new SQL(disposableDatabaseUrl(databaseUrl ?? ''));
+    try {
+      const [{ name, role }] = await client`SELECT current_database() AS name,current_user AS role`;
+      if (name !== new URL(databaseUrl ?? '').pathname.slice(1) || name !== role) throw Error('test DB only');
+      const db = drizzle(client);
+      await migrate(db, { migrationsFolder: `${import.meta.dir}/../drizzle/migrations` });
+      await client`truncate portfolio_segments,portfolio_counters,portfolio_events,portfolio_days`;
+      const start = Date.parse('2026-10-04T17:00:00Z');
+      let t = start;
+      const store = new PortfolioRepository(db, () => t);
+      await store.activate(true);
+      const profile = 'fake';
+      const view = { profile, path: '/projects/1', kind: 'view' as const, id: 'one', at: t, source: 'github' };
+      expect(await store.append(view)).toBe(true);
+      expect(await store.append(view)).toBe(false);
+      await store.record(view.path, 2, t);
+      await store.append({ ...view, id: 'ask', kind: 'turn', question: 'private-marker', answer: 'yes' });
+      await store.append({ ...view, id: 'request', kind: 'pdf', at: t + 100 });
+      t += 86400000;
+      await store.append({ ...view, id: 'two', at: t });
+      t += 86400000 + 1000000;
+      await store.rollupAndPrune(new Date(t));
+      const query = { report: 'summary' as const, from: '2026-10-05', to: '2026-10-06' };
+      const report = await store.read(query);
+      expect(report).toMatchObject({ visitors: 1, views: 2, observed: { questions: 1, downloads: [{ label: 'github', count: 1 }] } });
+      expect(JSON.stringify(report)).not.toContain('private-marker');
+      const history = () => store.read({ ...query, report: 'timeline', profile });
+      expect(JSON.stringify(await history())).toContain('private-marker');
+      expect(await store.read({ ...query, report: 'turns' })).toMatchObject({
+        rows: [{ kind: 'turn', question: 'private-marker', profile }],
+      });
+      t = start + 30 * 86400000 + 1000;
+      expect(JSON.stringify(await history())).not.toContain('private-marker');
+      await store.rollupAndPrune(new Date(t));
+      expect(await store.read(query)).toMatchObject({
+        visitors: null,
+        daily: [{ totals: { visitors: 1, questions: 1 } }, { totals: { visitors: 1 } }],
+      });
+      expect(await client`select * from portfolio_events where data->>'question' is not null`).toHaveLength(0);
+      expect(await store.read({ ...query, to: query.from })).toMatchObject({ visitors: 1 });
+      t = Date.parse('2026-11-12T10:00:00Z');
+      await store.activate(false, 'UTC');
+      await store.record('/', 1, t);
+      t += 7200000;
+      await store.activate(true);
+      await store.record('/', 2, t);
+      t += 10800000;
+      await store.activate(false, 'UTC');
+      await store.record('/', 4, t);
+      await store.record('/', 8, t - 1);
+      const rollback = { ...query, from: '2026-11-12', to: '2026-11-12' };
+      expect(await store.read(rollback)).toMatchObject({ visitors: null, views: 10, utc: [{ views: 1 }, { views: 4 }] });
+      t = Date.parse('2026-11-12T17:14:00Z');
+      const midnight = t - 14 * 60000;
+      await store.activate(true);
+      t = midnight + 86400000 + 14 * 60000;
+      const late = { ...view, at: midnight + 86400000 - 1000, id: 'just-in-time' };
+      expect(await store.append(late)).toBe(true);
+      t += 120000;
+      expect(await store.append({ ...late, id: 'late' })).toBe(false);
+      // Each maintenance pass closes at most seven retained buckets after the simulated outage.
+      for (let pass = 0; pass < 6; pass++) await store.rollupAndPrune(new Date(t));
+      expect(await store.read({ ...query, from: '2026-11-13', to: '2026-11-13' })).toMatchObject({
+        daily: [{ partial: true, totals: { visitors: 1 } }],
+      });
+    } finally {
+      await client.close();
+    }
   });
 });

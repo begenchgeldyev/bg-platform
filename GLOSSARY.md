@@ -49,9 +49,27 @@ _Avoid_: locale, lang code, translation
 The one person allowed to edit projects, and the only identity the site authenticates.
 _Avoid_: user, admin
 
+**Pantheon**:
+The owner's private group of assistants. In the owner's Telegram chat, Zeus can read site analytics down to individual visits, and the monitoring service reports outages and recoveries independently of Zeus.
+_Avoid_: Terminal, public assistant
+
+**Site availability**:
+The ability to reach the home page, load the Project catalog and read the Resume page from outside the site. Catalog availability includes its public page, the list displayed there and the public data used by other clients.
+
 **Terminal**:
 The portfolio's assistant prompt: an intro line, a `>` prompt and a text input, plus the transcript of what has been asked. It appears inline on the home page and opens as a bottom panel from the header on Resume, Projects and individual Project pages. It is the only place a visitor talks to the assistant.
 _Avoid_: console, chat window, shell, REPL
+
+**Terminal model check**:
+A short, scheduled question that tests whether the Terminal's model can complete a reply. It tests model availability only and is excluded from visitor activity.
+_Avoid_: visitor question, end-to-end Terminal check
+
+**Terminal incident**:
+A period that begins with the first failed model check or the first time the assistant fails to answer a valid visitor question. Further failures belong to the same incident until recovery is confirmed.
+
+**Terminal conversation**:
+The full sequence of questions a visitor sent to the assistant and the assistant's replies, in order. The owner can review the conversation alongside the visitor's activity in Admin.
+_Avoid_: question summary, command history
 
 **Prompt line**:
 The terminal's single input line: the `>` prompt followed by the text input. Typing goes there, and replies are appended above it.
@@ -60,12 +78,16 @@ _Avoid_: command bar, input field, textbox, composer
 ### Architecture
 
 **Admin**:
-The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts, audience estimates and the visit journal. English only, never cached, never indexed.
+The owner-only area for editing Projects and reviewing traffic, visitor profiles and Terminal conversations. English only, never cached, never indexed.
 _Avoid_: dashboard, CMS, back office, panel
 
 **Visit / view**:
-A view is one eligible public page load counted anonymously, including an HTTP `304` revalidation. The server also records a visit for the same load, a technical record in the journal. Neither proves that a person saw the page.
+A view is one eligible public page load counted anonymously, including an HTTP `304` revalidation. With detailed collection enabled a confirmed profile can also have a visit recorded for the same load. Neither proves that a person saw the page.
 _Avoid_: hit (which can include assets or API requests)
+
+**Project view**:
+A view of an individual Project page. The default Project ranking counts these views, including repeat views, and excludes appearances of the Project card in the catalog.
+_Avoid_: card impression, Project link click
 
 **Visit journal**:
 The owner's filterable record of detailed visits over the last 30 days, with a page view count and a history of visited paths and times for each estimated visitor. Each visit with an unknown IP address stands alone.
@@ -82,12 +104,37 @@ _Avoid_: exact location, home address
 The referring site and, when available, the page path reported by the browser for a visit. A missing referrer means the source is unknown.
 _Avoid_: direct visit (when the referrer is missing)
 
+**Visitor profile**:
+The activity and Terminal conversations linked to one browser. A profile can span repeat visits for up to 30 days and may represent several people sharing a browser.
+_Avoid_: verified identity, visitor account
+
+**Browsing period**:
+One stretch of site activity in a visitor profile, spanning any number of page views. The next activity after 30 minutes or more of inactivity starts a new period.
+_Avoid_: session, page view
+
+**Traffic source**:
+The source of a browsing period, taken from the landing link's UTM source label or the external site that referred the visitor. If neither is available, the source is unknown.
+_Avoid_: previous page, direct traffic (when the source is unknown)
+
+**Active viewing time**:
+Time spent viewing a page in the foreground, paused after five minutes without interaction and resumed on return to activity. Average time on site is the mean active viewing time per measured browsing period.
+_Avoid_: elapsed time, time since page load
+
+**Visitor action**:
+A recorded interaction with site navigation, a Project, a contact link, the Resume PDF, the Terminal or the language switch. Activating a link does not establish that the destination opened or a file finished downloading.
+
 **Estimated visitors / online now**:
-An estimated visitor is a distinct pair of a known IP address and a User-Agent shared by detailed visits in the reporting window. The visit journal and audience estimates use the same definition. Online now counts estimated visitors seen in the last five minutes. Calendar dates are UTC.
+The estimated visitor count is the number of distinct visitor profiles seen in the reporting window, regardless of repeat views or browsing periods. Online now counts profiles seen in the last five minutes. The legacy UTC reports estimate visitors separately by normalized IP and User-Agent.
 _Avoid_: unique people, active sessions, live users
 
+**Returning visitor**:
+A visitor profile seen in the reporting window that also has a recorded visit before the window began. A profile first seen during the window counts as new for that report.
+
+**Reporting day**:
+A calendar day from midnight to the next midnight in Tomsk time (Asia/Tomsk) for Admin and Pantheon. Historical totals retain their UTC label, with partial days shown separately at the transition.
+
 **Daily totals**:
-UTC view and Resume PDF counts, plus separate detailed-visit estimates and breakdowns, kept for 12 calendar months without storing raw IP addresses or User-Agent strings in the totals. Counts from the detailed visits are not added to the anonymous view totals.
+View and Resume PDF counts for one reporting day, plus separate detailed-visit estimates and breakdowns, kept for 12 calendar months without storing raw IP addresses or User-Agent strings in the totals. Counts from the detailed visits are not added to the anonymous view totals.
 _Avoid_: raw visits, visit journal
 
 **Session**:

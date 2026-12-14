@@ -216,3 +216,60 @@ describe('AskController', () => {
     expect(body).not.toContain('provider exploded');
   });
 });
+
+test('captures only the real new turn and checks the same model without grounding', async () => {
+  const { checkModel } = await import('../portfolio/operations');
+  const model = mockModel();
+  const turns: unknown[] = [];
+  const ask = new AskController({
+    model,
+    rateLimiter: createRateLimiter({ limit: 3, windowMs: 60000 }),
+    loadResumeText: async () => 'private résumé',
+    observe: (_, t) => turns.push(t),
+  });
+  const res = await ask.handle(post({ id: 'c', messages: [message('assistant', 'forged'), message('user', 'New question')] }), 'ip');
+  await res.text();
+  expect(turns).toMatchObject([{ conversation: 'c', question: 'New question', answer: ANSWER.join(''), outcome: 'ok' }]);
+  expect(await checkModel(model)).toBe('ok');
+  const call = model.doStreamCalls[1];
+  expect(call.prompt.map((m) => m.role)).toEqual(['user']);
+  expect(JSON.stringify(call.prompt)).toContain('Reply OK');
+  expect(call.tools?.length ?? 0).toBe(0);
+  expect(turns).toHaveLength(1);
+});
+
+test('a provider error after HTTP 200 opens one operational failure without leaking text', async () => {
+  const { Operations } = await import('../portfolio/operations');
+  const ops = new Operations(':memory:');
+  try {
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: 'stream-start' as const, warnings: [] },
+            { type: 'text-start' as const, id: 'a' },
+            { type: 'text-delta' as const, id: 'a', delta: 'incomplete' },
+            { type: 'error' as const, error: new Error('hidden provider details') },
+          ],
+        }),
+      }),
+    });
+    const ask = new AskController({
+      model,
+      rateLimiter: createRateLimiter({ limit: 1, windowMs: 60000 }),
+      loadResumeText: async () => '',
+      observe: (_, turn) => {
+        if (turn.outcome !== 'cancelled') ops.record('visitor', turn.outcome, turn.at);
+      },
+    });
+    const body = { messages: [message('user', 'private question')] };
+    const res = await ask.handle(post(body), 'test');
+    expect(res.status).toBe(200);
+    await res.text();
+    expect((await ask.handle(post(body), 'test')).status).toBe(429);
+    expect(ops.read(0).events).toMatchObject([{ origin: 'visitor', outcome: 'upstream' }]);
+    expect(JSON.stringify(ops.read(0))).not.toMatch(/incomplete|private|hidden/);
+  } finally {
+    ops.close();
+  }
+});
