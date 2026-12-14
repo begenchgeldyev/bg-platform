@@ -50,3 +50,62 @@ test('the legacy switch alone never enables profiles or outbound GeoIP', () => {
         expect(collectionMode({ ...flags, VISITS_PROFILE_SECRET: 'a'.repeat(32) })).toEqual({ enabled, geo: enabled && geo === '1' });
       }
 });
+
+test('only issued page and configured links are accepted, and delayed samples keep observation time', async () => {
+  const events: Activity[] = [];
+  let now = Date.parse('2026-12-14T16:59:00Z');
+  const capture = new Capture(
+    {
+      append: async (row) => {
+        events.push(row);
+        return true;
+      },
+      enrich: async () => {},
+      gap: async () => {},
+    },
+    'k'.repeat(32),
+    undefined,
+    false,
+    async (id) => (id === 3 ? { githubUrl: 'https://github.com/sample/project', liveUrl: null, isHidden: false } : null),
+    () => now,
+  );
+  const res = new Response('');
+  const origin = 'https://portfolio.example',
+    path = '/projects/3';
+  capture.page(new Request(origin + path), res, path, null);
+  const cookie = res.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .join('; ');
+  const page = res.headers.get('server-timing')?.split('"')[1];
+  const send = (extra: Record<string, unknown>) =>
+    capture.ingest(
+      new Request(`${origin}/api/activity`, {
+        method: 'POST',
+        headers: { cookie, origin, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'action',
+          id: crypto.randomUUID(),
+          path,
+          page,
+          elapsed: 1000,
+          control: 'github',
+          destination: 'https://github.com/sample/project?ignored=private',
+          ...extra,
+        }),
+      }),
+      null,
+    );
+  expect((await send({ page: 'unissued' })).status).toBe(400);
+  expect((await send({ path: '/projects/999' })).status).toBe(400);
+  expect((await send({ destination: 'https://unrelated.test/secret' })).status).toBe(400);
+  now += 15 * 60000;
+  expect((await send({})).status).toBe(204);
+  now += 2 * 60000;
+  expect((await send({ kind: 'time', ms: 200, elapsed: 2000, focus: 300 })).status).toBe(204);
+  expect(events.filter((e) => e.kind !== 'view').map((e) => [e.at, e.destination])).toEqual([
+    [Date.parse('2026-12-14T16:59:01Z'), 'github.com/sample/project'],
+    [Date.parse('2026-12-14T16:59:02Z'), undefined],
+  ]);
+  expect(JSON.stringify(events)).not.toContain('secret');
+});

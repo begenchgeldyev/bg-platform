@@ -2,7 +2,7 @@ import { VisitsRepository } from '@bg/core';
 import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
-import { activate, anonymousTraffic, capture, container, pantheon, portfolio, trustCaddy } from './app-container';
+import { activate, anonymousTraffic, capture, container, heartbeat, pantheon, portfolio, trustCaddy } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
 import { getClientBundle, serveClientBundle } from './client-bundle';
@@ -27,6 +27,7 @@ function clientIp(req: Request, server: Server<undefined>): string {
 }
 
 void activate().catch(() => console.warn('Portfolio measurements unavailable'));
+setInterval(() => void heartbeat().catch(() => console.warn('Portfolio heartbeat unavailable')), 60000).unref();
 Bun.serve({
   port: PORT,
   hostname: process.env.SITE_BIND_HOST,

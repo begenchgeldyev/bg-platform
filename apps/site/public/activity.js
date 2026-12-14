@@ -1,8 +1,11 @@
 (() => {
   if (!globalThis.crypto?.randomUUID) return;
-  const page = crypto.randomUUID();
+  const nav = performance.getEntriesByType('navigation')[0];
+  const page = nav?.serverTiming?.find((item) => item.name === 'portfolio')?.description;
+  const elapsed = () => Math.max(0, Math.floor(performance.now() - (nav?.responseStart ?? 0)));
+  let focus = elapsed();
   const send = (data) => {
-    const body = JSON.stringify({ id: crypto.randomUUID(), path: location.pathname, page, ...data });
+    const body = JSON.stringify({ id: crypto.randomUUID(), path: location.pathname, page, elapsed: elapsed(), ...data });
     if (data.kind === 'time' && navigator.sendBeacon?.('/api/activity', new Blob([body], { type: 'application/json' }))) return;
     void fetch('/api/activity', {
       method: 'POST',
@@ -47,7 +50,7 @@
   function flush() {
     const now = performance.now();
     const ms = since === null ? 0 : Math.min(60000, Math.floor(Math.min(now, last + 300000) - since));
-    if (ms > 0) send({ kind: 'time', ms });
+    if (ms > 0) send({ kind: 'time', ms, focus });
     since = document.hidden || now - last >= 300000 ? null : now;
   }
   function resume() {
@@ -64,5 +67,10 @@
     since = null;
   });
   addEventListener('pageshow', resume);
+  addEventListener('focus', () => {
+    flush();
+    focus = elapsed();
+    resume();
+  });
   setInterval(flush, 30000);
 })();

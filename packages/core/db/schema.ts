@@ -99,6 +99,7 @@ export const visitDailyTotals = pgTable('visit_daily_totals', {
 export const portfolioSegments = pgTable('portfolio_segments', {
   id: serial('id').primaryKey(),
   starts: timestamp('starts', { withTimezone: true }).notNull().unique(),
+  lastSeen: timestamp('last_seen', { withTimezone: true }),
   zone: text('zone').notNull(),
   profiles: boolean('profiles').notNull(),
 });

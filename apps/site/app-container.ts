@@ -51,7 +51,7 @@ container.registerFactory(VisitsRepository, () => new VisitsRepository(db));
 container.registerFactory(MetricsRepository, () => new MetricsRepository(db));
 export const portfolio = new PortfolioRepository(db);
 const zone = process.env.PORTFOLIO_ZONE === 'UTC' ? 'UTC' : 'Asia/Tomsk';
-let active: Promise<unknown> | undefined;
+let active: ReturnType<PortfolioRepository['activate']> | undefined;
 export function activate() {
   active ??= portfolio.activate(visitsEnabled, zone).catch((error) => {
     active = undefined;
@@ -59,7 +59,27 @@ export function activate() {
   });
   return active;
 }
+const gaps = new Map<string, number>();
+async function gap(at: number) {
+  const day = tomskDay(at, zone);
+  if (gaps.has(day)) return;
+  gaps.set(day, at);
+  await portfolio
+    .gap(at)
+    .then(() => gaps.set(day, 0))
+    .catch(() => console.warn('Activity incomplete'));
+}
+export async function heartbeat() {
+  const segment = await activate();
+  await portfolio.heartbeat(segment.id);
+  for (const [day, at] of gaps) {
+    if (at) await portfolio.gap(at);
+    if (day < tomskDay(Date.now() - 86400000, zone)) gaps.delete(day);
+    else gaps.set(day, 0);
+  }
+}
 export const anonymousTraffic = createAnonymousTraffic(container.resolve(MetricsRepository), () => new Date(), {
+  gap,
   day: (at) => tomskDay(at, zone),
   record: async (path, hits, at) => {
     await activate();
@@ -67,7 +87,13 @@ export const anonymousTraffic = createAnonymousTraffic(container.resolve(Metrics
   },
 });
 export const capture = visitsEnabled
-  ? new Capture(portfolio, process.env.VISITS_PROFILE_SECRET ?? '', geoEnabled ? createGeoIpLookup() : undefined, trustCaddy)
+  ? new Capture(
+      { gap, append: portfolio.append.bind(portfolio), enrich: portfolio.enrich.bind(portfolio) },
+      process.env.VISITS_PROFILE_SECRET ?? '',
+      geoEnabled ? createGeoIpLookup() : undefined,
+      trustCaddy,
+      (id) => container.resolve(ProjectsRepository).findById(id),
+    )
   : undefined;
 const model = createAskModel();
 function openOperations() {

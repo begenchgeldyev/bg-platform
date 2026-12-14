@@ -36,6 +36,7 @@ export function createTrafficWriter<T extends object>(
   write: (input: T) => Promise<void>,
   failureMessage: string,
   limit = MAX_PENDING_VISITS,
+  failed?: (input: T) => void,
 ) {
   const queue: T[] = [];
   let active = 0;
@@ -44,6 +45,7 @@ export function createTrafficWriter<T extends object>(
     try {
       await write(input);
     } catch {
+      failed?.(input);
       console.warn(failureMessage);
     } finally {
       active--;
@@ -61,9 +63,10 @@ export function createTrafficWriter<T extends object>(
   }
 
   return (prepare: () => T) => {
-    if (active + queue.length >= limit) return;
+    if (active + queue.length >= limit) return false;
     queue.push(prepare());
     drain();
+    return true;
   };
 }
 
@@ -72,7 +75,7 @@ type Counter = { observed: number; day: string; path: string; hits: number };
 export function createAnonymousTraffic(
   repository: Pick<MetricsRepository, 'record'>,
   now = () => new Date(),
-  local?: { day: (at: number) => string; record: (path: string, hits: number, at: number) => Promise<void> },
+  local?: { gap?: (at: number) => void; day: (at: number) => string; record: (path: string, hits: number, at: number) => Promise<void> },
 ) {
   const pending = new Map<string, Counter>();
   const write = createTrafficWriter(
@@ -82,6 +85,7 @@ export function createAnonymousTraffic(
     },
     'Traffic: record failed',
     MAX_PENDING_COUNTERS,
+    ({ observed }) => local?.gap?.(observed),
   );
 
   function record(path: string) {
@@ -94,11 +98,12 @@ export function createAnonymousTraffic(
       counter.hits++;
       return;
     }
-    write(() => {
+    const queued = write(() => {
       const counter = { day, path, hits: 1, observed };
       pending.set(key, counter);
       return counter;
     });
+    if (!queued) local?.gap?.(observed);
   }
 
   return { record };

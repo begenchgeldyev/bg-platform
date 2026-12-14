@@ -84,14 +84,41 @@ export class PortfolioRepository {
     private db: Db,
     private clock = Date.now,
   ) {}
+  private async touch(tx: Tx, s: Segment, now: number) {
+    const seen = (s.lastSeen ?? s.starts).getTime();
+    if (now - seen > 120000) {
+      const gaps = [];
+      for (let t = Math.max(midnight(cutoffDay(now), s.zone), midnight(tomskDay(seen, s.zone), s.zone)); t < now; t += DAY) {
+        gaps.push({ segment: s.id, day: tomskDay(t, s.zone), partial: true });
+      }
+      if (gaps.length)
+        await tx
+          .insert(days)
+          .values(gaps)
+          .onConflictDoUpdate({ target: [days.segment, days.day], set: { partial: true } });
+    }
+    await tx
+      .update(segments)
+      .set({ lastSeen: new Date(now) })
+      .where(eq(segments.id, s.id));
+  }
+  async heartbeat(id: number) {
+    await withAnalyticsTransaction(this.db, async (tx) => {
+      await lock(tx);
+      const [current] = await tx.select().from(segments).orderBy(desc(segments.starts)).limit(1);
+      if (current?.id === id) await this.touch(tx, current, this.clock());
+    });
+  }
   async activate(profiles: boolean, zone = TOMSK) {
     return withAnalyticsTransaction(this.db, async (tx) => {
       await lock(tx);
       const [current] = await tx.select().from(segments).orderBy(desc(segments.starts)).limit(1);
+      const now = this.clock();
+      if (current) await this.touch(tx, current, now);
       if (current?.profiles === profiles && current.zone === zone) return current;
       const [row] = await tx
         .insert(segments)
-        .values({ starts: new Date(this.clock()), zone, profiles })
+        .values({ starts: new Date(now), lastSeen: new Date(now), zone, profiles })
         .returning();
       return row;
     });
@@ -193,11 +220,13 @@ export class PortfolioRepository {
           .map((s, i) => ({ ...s, start: s.starts.getTime(), end: all[i + 1]?.starts.getTime() ?? now + 1 }))
           .filter((s) => s.end > from && s.start < to);
         const retainedFrom = query.from < cutoffDay(now) ? cutoffDay(now) : query.from;
-        const history = await tx
+        const counterFrom = tomskDay(Math.max(from, midnight(cutoffDay(now), 'UTC')), 'UTC');
+        const stored = await tx
           .select()
           .from(days)
-          .where(and(gte(days.day, retainedFrom), lte(days.day, query.to)))
+          .where(and(gte(days.day, counterFrom), lte(days.day, query.to)))
           .orderBy(days.day, days.segment);
+        const history = stored.filter((d) => d.day >= retainedFrom && ranges.some((s) => s.id === d.segment && s.zone === TOMSK));
         const partial =
           query.from < retainedFrom ||
           from < (ranges[0]?.start ?? Infinity) ||
@@ -218,23 +247,42 @@ export class PortfolioRepository {
           .select({ day: counters.day, path: counters.path, hits: counters.hits, segment: counters.segment, projectName: projects.name })
           .from(counters)
           .leftJoin(projects, sql`${counters.path}='/projects/' || ${projects.id}`)
-          .where(and(gte(counters.day, retainedFrom), lte(counters.day, query.to)))
+          .where(and(gte(counters.day, counterFrom), lte(counters.day, query.to)))
           .orderBy(counters.day, counters.segment)
           .limit(20001);
         if (rows.length > 20000) throw Error('Narrow date range');
         const utc = ranges
           .filter((s) => s.zone === 'UTC')
-          .map((s) => {
-            const matches = rows.filter((r) => r.segment === s.id);
-            return {
-              segment: s.id,
-              start: s.start,
-              end: s.end,
-              views: matches.filter((r) => r.path !== '/resume.pdf').reduce((n, r) => n + r.hits, 0),
-              pdf: matches.filter((r) => r.path === '/resume.pdf').reduce((n, r) => n + r.hits, 0),
-            };
+          .flatMap((s) => {
+            const buckets = [];
+            for (let t = midnight(tomskDay(Math.max(from, s.start), 'UTC'), 'UTC'); t < Math.min(to, s.end); t += DAY) {
+              const day = tomskDay(t, 'UTC'),
+                start = Math.max(s.start, t),
+                end = Math.min(s.end, t + DAY);
+              const matches = rows.filter((r) => r.day === day && r.segment === s.id);
+              const partial = day < counterFrom || stored.some((d) => d.segment === s.id && d.day === day && d.partial);
+              const count = (pdf: boolean) =>
+                matches.filter((r) => (r.path === '/resume.pdf') === pdf).reduce((n, r) => n + r.hits, 0) || (partial ? null : 0);
+              const bucketViews = count(false),
+                bucketPdf = count(true);
+              const included = start >= from && end <= to;
+              buckets.push({
+                segment: s.id,
+                day,
+                start,
+                end,
+                bucketViews,
+                bucketPdf,
+                included,
+                partial,
+                views: included ? bucketViews : null,
+                pdf: included ? bucketPdf : null,
+              });
+            }
+            return buckets;
           });
-        const selected = rows.filter((r) => ranges.some((s) => s.id === r.segment && s.zone === TOMSK));
+        const selected = rows.filter((r) => r.day >= retainedFrom && ranges.some((s) => s.id === r.segment && s.zone === TOMSK));
+
         const pages = new Map<string, { path: string; name: string; views: number }>();
         let views = 0,
           pdf = 0;
@@ -255,13 +303,14 @@ export class PortfolioRepository {
           query.from === query.to && history.length === 1 && !partial && enabled
             ? (history[0].totals as { visitors?: number } | null)
             : null;
-        const observed = raw.truncated || to <= cutoff || !ranges.some((s) => s.profiles) ? null : summary;
+        const observed =
+          (partial && !summary.visitors) || raw.truncated || to <= cutoff || !ranges.some((s) => s.profiles) ? null : summary;
         return {
           ...base,
           coverage: { ...coverage, truncated: raw.truncated },
-          views,
+          views: partial && !views ? null : views,
           utc,
-          pdf,
+          pdf: partial && !pdf ? null : pdf,
           unattributedPdf: !incomplete && observed ? Math.max(0, pdf - observed.downloads.reduce((n, x) => n + x.count, 0)) : null,
           visitors: closed?.visitors ?? (incomplete ? null : summary.visitors),
           observed,

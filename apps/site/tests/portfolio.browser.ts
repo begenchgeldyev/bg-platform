@@ -62,6 +62,9 @@ const capture = new Capture(
     gap: async () => {},
   },
   'test'.repeat(10),
+  undefined,
+  false,
+  async (id) => (id === 3 ? { githubUrl: null, liveUrl: null, isHidden: false } : null),
 );
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -72,9 +75,9 @@ const server = Bun.serve({
     if (path === '/admin/visits' && req.method === 'GET') return controller.page(req);
     if (path === '/admin/visits/report' && req.method === 'POST') return controller.report(req);
     if (path === '/api/activity' && req.method === 'POST') return capture.ingest(req, null);
-    if (path === '/') {
+    if (path === '/projects') {
       const res = new Response('<body><script src="/public/activity.js"></script></body>', { headers: { 'content-type': 'text/html' } });
-      capture.page(req, res, '/', null);
+      capture.page(req, res, '/projects', null);
       return res;
     }
     return new Response(null, { status: 404 });
@@ -106,7 +109,7 @@ try {
   await page.route('**/*', (route: { request: () => { url: () => string }; continue: () => unknown; abort: () => unknown }) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
-  await page.goto('/?utm_source=portfolio&extra=secret');
+  await page.goto('/projects?utm_source=portfolio&extra=secret');
   await page.evaluate(() => {
     const a = document.createElement('a');
     a.textContent = 'Card';

@@ -32,3 +32,14 @@ test('overlapping foreground measurements count once and split at Tomsk midnight
   expect(activitySummary(rows, time, time + 80000).activeMs).toBe(20000);
   expect(activitySummary([event(60, 'time', { ms: 5000 })], time + 60000, time + 80000).visitors).toBe(0);
 });
+
+test('overlap follows the most recently focused page and switches back when it ends', () => {
+  const rows = [
+    event(0, 'view'),
+    event(30, 'time', { page: 'old', focus: time, ms: 30000 }),
+    event(40, 'time', { path: '/resume', page: 'new', focus: time + 20000, ms: 20000 }),
+  ];
+  const result = activitySummary(rows, time, time + 60000);
+  expect(result.activeMs).toBe(40000);
+  expect(result.pages.map((p) => p.activeMs)).toEqual([20000, 20000]);
+});

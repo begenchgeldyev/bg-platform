@@ -696,6 +696,27 @@ describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
       expect(await store.read({ ...query, from: '2026-11-13', to: '2026-11-13' })).toMatchObject({
         daily: [{ partial: true, totals: { visitors: 1 } }],
       });
+      t += 3 * 86400000;
+      await new PortfolioRepository(db, () => t).activate(true);
+      expect(await store.read({ ...query, from: '2026-11-15', to: '2026-11-15' })).toMatchObject({
+        visitors: null,
+        views: null,
+        coverage: { partial: true },
+      });
+      const utcDay = Date.parse('2026-11-18T00:00:00Z');
+      t = utcDay - 8 * 3600000;
+      await store.activate(false, 'UTC');
+      await store.record('/', 4, t);
+      t += 2 * 3600000;
+      await store.record('/', 5, t);
+      t = utcDay + 19 * 3600000;
+      await store.record('/', 8, t);
+      expect(await store.read({ ...query, from: '2026-11-18', to: '2026-11-18' })).toMatchObject({
+        utc: [
+          { day: '2026-11-17', start: utcDay - 8 * 3600000, end: utcDay, bucketViews: 9, views: null },
+          { day: '2026-11-18', start: utcDay, end: t + 1, bucketViews: 8, views: null },
+        ],
+      });
     } finally {
       await client.close();
     }

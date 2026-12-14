@@ -169,7 +169,7 @@ of `bun run test:browser`.
 
 ## Portfolio and Pantheon
 
-The disposable PostgreSQL suite above also exercises migration 0009, retained
+The disposable PostgreSQL suite above also exercises migrations 0009 and 0010, restart gaps, UTC rollback buckets, retained
 distinct counts across two closed dates, independent transcript expiry, delayed
 counter writes across two UTC segments and the Tomsk intake deadline. The
 ordinary Bun suite uses a temporary SQLite journal and injected AI SDK streams.

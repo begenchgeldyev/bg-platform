@@ -72,7 +72,7 @@
       add(
         output,
         'p',
-        `Separate UTC counter segment #${segment.segment} · ${new Date(segment.start).toISOString()} – ${new Date(segment.end).toISOString()} · ${segment.views} views · ${segment.pdf} PDF requests`,
+        `UTC ${segment.day} #${segment.segment} · ${new Date(segment.start).toISOString()} – ${new Date(segment.end).toISOString()} · ${segment.bucketViews ?? '—'} views · ${segment.bucketPdf ?? '—'} PDF requests${segment.partial ? ' · partial' : ''}${segment.included ? '' : ' · requested portion unavailable'}`,
       );
     if (r.unattributedPdf != null) add(output, 'p', `PDF requests without a linked visit · ${r.unattributedPdf}`);
     if (a)

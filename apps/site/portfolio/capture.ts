@@ -31,18 +31,41 @@ export function sameOrigin(req: Request, trust = false) {
   if (trust && req.headers.get('x-forwarded-proto') === 'https') u.protocol = 'https:';
   return !refuseCrossSite(req) && req.headers.get('origin') === u.origin;
 }
-function destination(raw: unknown, base: string) {
-  if (typeof raw !== 'string' || raw.length > 2048) return '';
-  if (/^(?:en|ru|email|help|ls|cat|clear|projects|open|uptime|whoami|github|linkedin|resume|cv)$/.test(raw)) return raw;
-  if (!raw.startsWith('/') && !/^(?:https?:\/\/|mailto:)/i.test(raw)) return '';
+type ProjectLinks = { githubUrl: string | null; liveUrl: string | null; isHidden: boolean };
+type ProjectLookup = (id: number) => Promise<ProjectLinks | null>;
+const contacts = new Set(['https://t.me/begenchgeldyev', 'https://github.com/begenchgeldyev', 'https://linkedin.com/in/begench-geldyev']);
+async function destination(control: string, path: string, raw: unknown, base: string, lookup: ProjectLookup) {
+  if (control === 'terminal') return '';
+  if (typeof raw !== 'string' || raw.length > 2048) return;
+  if (control === 'language') return /^(en|ru)$/.test(raw) ? raw : undefined;
+  if (control === 'contact' && raw === 'email') return raw;
+  if (control === 'command' && /^(help|ls|cat|clear|projects|open|uptime|whoami)$/.test(raw)) return raw;
+  if (!/^(?:\/|https?:\/\/|mailto:)/i.test(raw)) return;
   const u = URL.parse(raw, base);
-  if (!u || !raw) return '';
-  if (u.protocol === 'mailto:') return 'email';
-  if (!['http:', 'https:'].includes(u.protocol)) return '';
-  if (u.host === new URL(base).host) return validPath.test(u.pathname) ? u.pathname : u.pathname.endsWith('.pdf') ? '/resume.pdf' : '';
-  if (!/^https?:\/\//i.test(raw)) return '';
-  return (u.hostname + u.pathname).slice(0, 200);
+  if (!u) return;
+  if (u.protocol === 'mailto:') return control === 'link' && u.pathname === 'begenchgeldyev@gmail.com' ? 'email' : undefined;
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return;
+  const local = u.host === new URL(base).host;
+  const key = u.origin + u.pathname;
+  if (control === 'github' || control === 'live') {
+    const id = path.match(/^\/projects\/(\d+)$/)?.[1];
+    if (!id) return;
+    const project = await lookup(Number(id));
+    const target = project && !project.isHidden ? project[control === 'github' ? 'githubUrl' : 'liveUrl'] : null;
+    const configured = target && URL.parse(target);
+    return configured && configured.origin + configured.pathname === key
+      ? (configured.host + configured.pathname).slice(0, 200)
+      : undefined;
+  }
+  if (!local) return ['command', 'link', 'contact'].includes(control) && contacts.has(key) ? u.host + u.pathname : undefined;
+  if (control === 'navigation' && ['/', '/resume', '/projects', '/privacy'].includes(u.pathname)) return u.pathname;
+  if ((control === 'pdf' || control === 'command') && u.pathname === '/public/Begench-Geldyev-Resume.pdf') return '/resume.pdf';
+  if (control === 'card' && path === '/projects' && /^\/projects\/[1-9]\d{0,9}$/.test(u.pathname)) {
+    const project = await lookup(Number(u.pathname.split('/')[2]));
+    if (project && !project.isHidden) return u.pathname;
+  }
 }
+
 type Store = Pick<PortfolioRepository, 'append' | 'enrich' | 'gap'>;
 type Landing = { profile: string; at: number; path: string; referrer: string; source: string };
 export class Capture {
@@ -54,6 +77,8 @@ export class Capture {
     private secret: string,
     private lookup?: ReturnType<typeof createGeoIpLookup>,
     private trust = false,
+    private project: ProjectLookup = async () => null,
+    private clock = Date.now,
   ) {}
   private sign(text: string) {
     return createHmac('sha256', this.secret).update(text).digest('hex');
@@ -63,12 +88,12 @@ export class Capture {
     const token = cookie(req, name);
     if (!token || !/^[a-f0-9-]{36}\.\d{13}\.[0-9a-f]{64}$/.test(token)) return null;
     const [id, expiry, signature] = token.split('.');
-    if (Number(expiry) <= Date.now() || !timingSafeEqual(Buffer.from(signature), Buffer.from(this.sign(`${id}.${expiry}`)))) return null;
+    if (Number(expiry) <= this.clock() || !timingSafeEqual(Buffer.from(signature), Buffer.from(this.sign(`${id}.${expiry}`)))) return null;
     return this.sign(`profile:${id}`).slice(0, 32);
   }
   private save(event: Activity) {
     if (this.writing >= 32) {
-      this.drop();
+      this.drop(event.at);
       return;
     }
     this.writing++;
@@ -79,14 +104,11 @@ export class Capture {
         const geo = await this.lookup(event.ip);
         if (geo) await this.store.enrich(event.profile, event.id, geo);
       })
-      .catch(() => this.drop())
+      .catch(() => this.drop(event.at))
       .finally(() => this.writing--);
   }
-  private lastGap = 0;
-  private drop() {
-    if (Date.now() - this.lastGap < 60000) return;
-    this.lastGap = Date.now();
-    void this.store.gap(this.lastGap).catch(() => console.warn('Activity unavailable'));
+  private drop(at = this.clock()) {
+    void this.store.gap(at).catch(() => console.warn('Activity unavailable'));
   }
   private record(req: Request, ip: string | null, landing: Landing, id: string) {
     const { profile, at, path, source, referrer } = landing;
@@ -95,7 +117,7 @@ export class Capture {
   }
   page(req: Request, res: Response, path: string, ip: string | null) {
     if (!validPath.test(path) || BOT.test(req.headers.get('user-agent') ?? '') || sessionEmail(req)) return;
-    const at = Date.now();
+    const at = this.clock();
     const existing = this.profile(req);
     const profile = existing ?? this.issue(res, at);
     const url = new URL(req.url);
@@ -105,6 +127,10 @@ export class Capture {
     const source = label && /^[a-z0-9_-]{1,48}$/i.test(label) ? label.toLowerCase() : referrer || 'unknown';
     const landing = { profile, at, path, source, referrer };
     const id = crypto.randomUUID();
+    const navigation = `${at}.${id}`;
+    const signed = `${navigation}.${this.sign(JSON.stringify([profile, path, navigation]))}`;
+    res.headers.append('Server-Timing', `portfolio;desc="${signed}"`);
+    if (!res.headers.get('Cache-Control')?.includes('no-store')) res.headers.set('Cache-Control', 'private, no-cache');
     if (existing) {
       this.confirm(req, existing, ip);
       this.record(req, ip, landing, id);
@@ -128,7 +154,7 @@ export class Capture {
     const id = cookie(req, 'bg_landing');
     if (!id) return;
     const landing = this.pending.get(id);
-    if (!landing || landing.profile !== profile || landing.at <= Date.now() - 60000) return;
+    if (!landing || landing.profile !== profile || landing.at <= this.clock() - 60000) return;
     this.pending.delete(id);
     this.record(req, ip, landing, id);
   }
@@ -163,15 +189,46 @@ export class Capture {
       typeof v.path !== 'string' ||
       !validPath.test(v.path) ||
       typeof v.page !== 'string' ||
-      !safeId.test(v.page)
+      v.page.length > 128
     )
       return bad();
-    const base = { profile, id: `event:${v.id}`, path: v.path, page: v.page, at: Date.now() };
-    if (v.kind === 'time' && typeof v.ms === 'number' && Number.isInteger(v.ms) && v.ms > 0 && v.ms <= 60000)
-      this.save({ ...base, kind: 'time', ms: v.ms });
-    else if (v.kind === 'action' && typeof v.control === 'string' && action.test(v.control))
-      this.save({ ...base, kind: 'action', control: v.control, destination: destination(v.destination, req.url) });
-    else return bad();
+    const parts = v.page.split('.');
+    if (parts.length !== 3 || !/^\d{13}$/.test(parts[0]) || !/^[a-f0-9-]{36}$/.test(parts[1]) || !/^[a-f0-9]{64}$/.test(parts[2]))
+      return bad();
+    const [issued, page, signature] = parts;
+    const expected = this.sign(JSON.stringify([profile, v.path, `${issued}.${page}`]));
+    if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return bad();
+    const elapsed = v.elapsed;
+    if (typeof elapsed !== 'number' || !Number.isSafeInteger(elapsed) || elapsed < 0) return bad();
+    const now = this.clock(),
+      at = Number(issued) + elapsed;
+    if (at > now + 2000 || now - at > 20 * 60000) return bad();
+    const base = { profile, id: `event:${v.id}`, path: v.path, page, at: Math.min(now, at) };
+    if (
+      v.kind === 'time' &&
+      typeof v.ms === 'number' &&
+      Number.isInteger(v.ms) &&
+      v.ms > 0 &&
+      v.ms <= 60000 &&
+      v.ms <= elapsed &&
+      typeof v.focus === 'number' &&
+      Number.isInteger(v.focus) &&
+      v.focus >= 0 &&
+      v.focus <= elapsed
+    ) {
+      this.save({ ...base, kind: 'time', ms: v.ms, focus: Number(issued) + v.focus });
+    } else if (v.kind === 'action' && typeof v.control === 'string' && action.test(v.control)) {
+      let target: string | undefined;
+      try {
+        target = await destination(v.control, v.path, v.destination, req.url, this.project);
+      } catch {
+        this.drop(at);
+        return empty();
+      }
+      if (target === undefined) return bad();
+      this.save({ ...base, kind: 'action', control: v.control, destination: target });
+    } else return bad();
+
     return empty();
   }
 }
