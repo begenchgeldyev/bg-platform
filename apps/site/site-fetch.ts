@@ -9,7 +9,7 @@ type SiteFetchDependencies = {
   projects: () => Pick<ProjectController, 'getPageById' | 'patch' | 'delete'>;
   askChatBundle: ClientBundle | null;
   anonymousTraffic: ReturnType<typeof createAnonymousTraffic>;
-  visitRecorder?: Pick<VisitRecorder, 'recordPage'>;
+  visitRecorder: Pick<VisitRecorder, 'recordPage'>;
   trustCaddy: boolean;
 };
 
@@ -33,7 +33,6 @@ export function createSiteFetch({ projects, askChatBundle, anonymousTraffic, vis
       const page = eligiblePageView(req, response, path);
       if (!page) return response;
       anonymousTraffic.record(aggregatePath);
-      if (!visitRecorder) return response;
       const peerIp = trustCaddy ? req.headers.get('x-forwarded-for') : (server.requestIP(req)?.address ?? null);
       visitRecorder.recordPage(req, page, peerIp);
     } catch {

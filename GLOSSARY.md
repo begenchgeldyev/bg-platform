@@ -60,19 +60,30 @@ _Avoid_: command bar, input field, textbox, composer
 ### Architecture
 
 **Admin**:
-The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts and aggregate detailed-visit estimates. English only, never cached, never indexed.
+The owner-only area. Projects at `/admin` edits the catalog; Visits at `/admin/visits` shows anonymous traffic counts, audience estimates and the visit journal. English only, never cached, never indexed.
 _Avoid_: dashboard, CMS, back office, panel
 
 **Visit / view**:
-A view is one eligible public page load counted anonymously, including an HTTP `304` revalidation. When detailed collection is enabled, the same load can also produce a visit, a technical record in the journal. Neither proves that a person saw the page.
+A view is one eligible public page load counted anonymously, including an HTTP `304` revalidation. The server also records a visit for the same load, a technical record in the journal. Neither proves that a person saw the page.
 _Avoid_: hit (which can include assets or API requests)
 
 **Visit journal**:
-The owner-only, filterable list of detailed visits retained for 30 days. It is returned by the journal POST contract and is not shown in the Admin UI. It contains technical details, not verified visitor identities.
+The owner's filterable record of detailed visits over the last 30 days, with a page view count and a history of visited paths and times for each estimated visitor. Each visit with an unknown IP address stands alone.
 _Avoid_: access log, visitor directory
 
+**Device details**:
+The device type (phone, tablet or computer), model, operating system and browser reported for a visit, including versions when available. A device family such as iPhone can be known even when the exact model is unknown.
+
+**Visit location**:
+The approximate country and city associated with a visit's IP address. Either can be unknown.
+_Avoid_: exact location, home address
+
+**Referrer**:
+The referring site and, when available, the page path reported by the browser for a visit. A missing referrer means the source is unknown.
+_Avoid_: direct visit (when the referrer is missing)
+
 **Estimated visitors / online now**:
-Estimated visitors are distinct IP address and User-Agent pairs with a known IP within the reporting window, based only on detailed visits. Online now uses the same estimate over the last five minutes, not a live presence signal. Calendar dates are UTC.
+An estimated visitor is a distinct pair of a known IP address and a User-Agent shared by detailed visits in the reporting window. The visit journal and audience estimates use the same definition. Online now counts estimated visitors seen in the last five minutes. Calendar dates are UTC.
 _Avoid_: unique people, active sessions, live users
 
 **Daily totals**:

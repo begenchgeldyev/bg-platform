@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { and, count, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { withAnalyticsTransaction } from '../db/analytics-transaction';
 import { pruneExpiredDailyMetrics } from '../db/metrics';
@@ -26,7 +26,9 @@ export type VisitsJournalFilter = {
 };
 
 type JournalRow = VisitInput & VisitGeography & { id: number; visitedAt: Date };
-export type VisitsJournalPage = { rows: JournalRow[]; total: number; page: number };
+type Page<T> = { rows: T[]; total: number; page: number };
+export type VisitsJournalPage = Page<JournalRow & { views: number }>;
+export type VisitHistoryPage = Page<JournalRow>;
 
 type TrafficCounts = { views: number; visitors: number };
 type DailyTraffic = TrafficCounts & { date: string };
@@ -50,7 +52,7 @@ export type VisitsOverview = AudienceBreakdowns & {
 const DAY_MS = 86_400_000;
 const ONLINE_WINDOW_MS = 5 * 60_000;
 const RAW_RETENTION_DAYS = 30;
-const JOURNAL_PAGE_SIZE = 25;
+export const JOURNAL_PAGE_SIZE = 25;
 const MAX_ROLLUP_BATCHES = 7;
 
 function daysFrom(date: Date, days: number) {
@@ -74,6 +76,34 @@ function sourceLabel(referrer: string | null) {
 
 function retainedVisits(now: Date) {
   return and(gte(visits.visitedAt, daysFrom(now, -RAW_RETENTION_DAYS)), lte(visits.visitedAt, now));
+}
+
+const journalFields = {
+  id: visits.id,
+  visitedAt: visits.visitedAt,
+  ip: sql<string | null>`host(${visits.ip})`,
+  path: visits.path,
+  referrer: visits.referrer,
+  userAgent: visits.userAgent,
+  language: visits.language,
+  browser: visits.browser,
+  device: visits.device,
+  country: visits.country,
+  city: visits.city,
+};
+
+function journalPage(requested: number | undefined, total: number) {
+  return Math.max(1, Math.min(requested ?? 1, Math.ceil(total / JOURNAL_PAGE_SIZE)));
+}
+
+function journalScope(filter: VisitsJournalFilter, now: Date) {
+  return and(
+    retainedVisits(now),
+    filter.from === undefined ? undefined : gte(visits.visitedAt, midnight(filter.from)),
+    filter.to === undefined ? undefined : lt(visits.visitedAt, daysFrom(midnight(filter.to), 1)),
+    filter.ip === undefined ? undefined : eq(visits.ip, filter.ip),
+    filter.path === undefined ? undefined : eq(visits.path, filter.path),
+  );
 }
 
 function oldestDailyDate(now: Date) {
@@ -184,39 +214,67 @@ export class VisitsRepository {
   }
 
   async listJournal(filter: VisitsJournalFilter, now: Date): Promise<VisitsJournalPage> {
-    const where = and(
-      retainedVisits(now),
-      filter.from === undefined ? undefined : gte(visits.visitedAt, midnight(filter.from)),
-      filter.to === undefined ? undefined : lt(visits.visitedAt, daysFrom(midnight(filter.to), 1)),
-      filter.ip === undefined ? undefined : eq(visits.ip, filter.ip),
-      filter.path === undefined ? undefined : eq(visits.path, filter.path),
-    );
-
+    const where = journalScope(filter, now);
+    const partition = sql`${visits.ip}, ${visits.userAgent}, CASE WHEN ${visits.ip} IS NULL THEN ${visits.id} END`;
     return withAnalyticsTransaction(
       this.db,
       async (tx) => {
-        const [summary] = await tx.select({ total: count() }).from(visits).where(where);
-        const total = summary?.total ?? 0;
-        const page = Math.min(Math.max(1, filter.page ?? 1), Math.max(1, Math.ceil(total / JOURNAL_PAGE_SIZE)));
+        const [summary] = await tx
+          .select({ total: sql<number>`count(DISTINCT (${partition}))::int` })
+          .from(visits)
+          .where(where);
+        const total = summary.total;
+        const page = journalPage(filter.page, total);
         if (!total) return { rows: [], total, page };
 
-        const rows = await tx
+        const ranked = tx
           .select({
             id: visits.id,
-            visitedAt: visits.visitedAt,
-            ip: sql<string | null>`host(${visits.ip})`,
-            path: visits.path,
-            referrer: visits.referrer,
-            userAgent: visits.userAgent,
-            language: visits.language,
-            browser: visits.browser,
-            device: visits.device,
-            country: visits.country,
-            city: visits.city,
+            views: sql<number>`(count(*) OVER (PARTITION BY ${partition}))::int`.as('views'),
+            position: sql<number>`row_number() OVER (PARTITION BY ${partition} ORDER BY ${visits.visitedAt} DESC, ${visits.id} DESC)`.as(
+              'position',
+            ),
           })
           .from(visits)
           .where(where)
-          .orderBy(sql`${visits.visitedAt} DESC NULLS LAST`, sql`${visits.id} DESC NULLS LAST`)
+          .as('ranked');
+
+        const rows = await tx
+          .select({ ...journalFields, views: ranked.views })
+          .from(ranked)
+          .innerJoin(visits, eq(visits.id, ranked.id))
+          .where(eq(ranked.position, 1))
+          .orderBy(desc(visits.visitedAt), desc(visits.id))
+          .limit(JOURNAL_PAGE_SIZE)
+          .offset((page - 1) * JOURNAL_PAGE_SIZE);
+        return { rows, total, page };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+
+  async listHistory(visitId: number, filter: VisitsJournalFilter, now: Date): Promise<VisitHistoryPage> {
+    const scope = journalScope(filter, now);
+    return withAnalyticsTransaction(
+      this.db,
+      async (tx) => {
+        const [visit] = await tx
+          .select({ ip: visits.ip, userAgent: visits.userAgent, at: sql<string>`${visits.visitedAt}::text` })
+          .from(visits)
+          .where(and(scope, eq(visits.id, visitId)));
+        if (!visit) return { rows: [], total: 0, page: 1 };
+
+        const sameVisitor =
+          visit.ip === null ? eq(visits.id, visitId) : and(eq(visits.ip, visit.ip), eq(visits.userAgent, visit.userAgent));
+        // Anchor paging at the selected visit, preserving PostgreSQL's sub-millisecond precision.
+        const where = and(scope, sameVisitor, sql`(${visits.visitedAt}, ${visits.id}) <= (${visit.at}::timestamptz, ${visitId})`);
+        const [{ total }] = await tx.select({ total: count() }).from(visits).where(where);
+        const page = journalPage(filter.page, total);
+        const rows = await tx
+          .select(journalFields)
+          .from(visits)
+          .where(where)
+          .orderBy(desc(visits.visitedAt), desc(visits.id))
           .limit(JOURNAL_PAGE_SIZE)
           .offset((page - 1) * JOURNAL_PAGE_SIZE);
         return { rows, total, page };

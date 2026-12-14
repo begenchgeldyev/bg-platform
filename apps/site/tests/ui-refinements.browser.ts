@@ -43,7 +43,6 @@ const admin = new AdminController({ projectsRepository: repository, projectAcces
 const emptyCounts = { views: 0, visitors: 0 };
 const visits = new AdminVisitsController({
   projectAccess: async () => 'editor',
-  visitsEnabled: false,
   canReadMetrics: async () => true,
   metricsRepository: {
     list: async (from, to) => {
@@ -71,6 +70,7 @@ const visits = new AdminVisitsController({
       languages: [],
       sources: [],
     }),
+    listHistory: async () => ({ rows: [], total: 0, page: 1 }),
     listJournal: async () => ({ rows: [], total: 0, page: 1 }),
   },
 });
@@ -79,6 +79,7 @@ const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/admin/visits' && req.method === 'POST') return visits.journal(req);
     if (req.method !== 'GET') return new Response(null, { status: 405 });
     if (url.pathname.startsWith('/public/')) return servePublicAsset(url.pathname);
     if (url.pathname === '/admin') return admin.page(req);
@@ -322,11 +323,13 @@ try {
     await adminNav.getByRole('link', { name: 'Visits' }).click();
     await page.waitForURL('**/admin/visits');
     await traffic.waitFor();
-    assert.deepEqual(await traffic.locator('dd').allTextContents(), ['32', '2']);
+    assert.equal(await traffic.locator('[data-views]').innerText(), '32 views');
+    assert.equal(await traffic.locator('dd').innerText(), '2');
     assert.equal(await traffic.locator('figure li').count(), 30);
     assert.equal(await traffic.locator('table').count(), 0);
-    assert.equal(await page.getByText('Detailed visit capture is paused.', { exact: true }).count(), 0);
-    assert.equal(await page.getByRole('heading', { name: 'Audience', exact: true }).count(), 0);
+    await page.getByText('No detailed visits in the last 30 days.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Audience', exact: true }).isVisible(), true);
+    assert.equal(await page.getByText('Details for 0 of 32 page views', { exact: true }).isVisible(), true);
     await page.setViewportSize({ width: 320, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1280, height: 720 });

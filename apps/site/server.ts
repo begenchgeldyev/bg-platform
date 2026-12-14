@@ -2,7 +2,7 @@ import { VisitsRepository } from '@bg/core';
 import type { Server } from 'bun';
 import { AdminController } from './admin/admin.controller';
 import { AdminVisitsController } from './admin/admin-visits.controller';
-import { anonymousTraffic, container, trustCaddy, visitsEnabled } from './app-container';
+import { anonymousTraffic, container, trustCaddy } from './app-container';
 import { AskController } from './ask/ask.controller';
 import { AuthController } from './auth/auth.controller';
 import { getClientBundle, serveClientBundle } from './client-bundle';
@@ -29,6 +29,7 @@ function clientIp(req: Request, server: Server<undefined>): string {
 
 Bun.serve({
   port: PORT,
+  hostname: process.env.SITE_BIND_HOST,
   routes: Object.assign(
     withPrefix('/api', {
       '/version': () => Response.json({ sha: process.env.GIT_SHA ?? 'unknown' }),
@@ -82,7 +83,7 @@ Bun.serve({
     projects: () => container.resolve(ProjectController),
     askChatBundle,
     anonymousTraffic,
-    visitRecorder: visitsEnabled ? container.resolve(VisitRecorder) : undefined,
+    visitRecorder: container.resolve(VisitRecorder),
     trustCaddy,
   }),
 });

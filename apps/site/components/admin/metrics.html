@@ -1,28 +1,59 @@
-<section class="visit-section visit-traffic" aria-label="Traffic">
+<section class="visit-traffic" aria-label="Traffic">
   <div class="visit-section-title">
     <h2>Traffic</h2>
-    <span class="visit-range"><span>{{first}}</span> – <span>{{last}} UTC</span></span>
+    <nav class="visit-period" aria-label="Traffic period">
+      <a {{previousAttrs}} aria-label="Previous period">←</a>
+      <span class="visit-range"><span>{{first}}</span> – <span>{{last}} UTC</span></span>
+      <a {{nextAttrs}} aria-label="Next period">→</a>
+    </nav>
   </div>
-  <div class="visit-report">
-    <div>
-      <dl class="visit-totals">
-        <div><dt>Page views</dt><dd>{{total}}</dd></div>
-        <div><dt>Resume PDF requests</dt><dd>{{downloads}}</dd></div>
-      </dl>
-      <figure>
-        <figcaption class="visit-section-title">
-          <h3>Daily page views</h3>
-          <nav class="visit-period" aria-label="Traffic period">
-            <a {{previousAttrs}} aria-label="Previous period">←</a>
-            <a {{nextAttrs}} aria-label="Next period">→</a>
-          </nav>
-        </figcaption>
-        <ol class="visit-days">{{bars}}</ol>
-      </figure>
-    </div>
-    <section class="visit-pages">
-      <div class="visit-section-title"><h3>Top pages</h3><span>Views</span></div>
-      <ol>{{ranking}}</ol>
-    </section>
+  <div class="traffic-explorer">
+    <div class="traffic-picker" role="group" aria-label="Choose a page">{{picker}}</div>
+    <figure id="traffic-calendar" aria-label="Daily page views">
+      <figcaption class="traffic-caption" aria-live="polite" aria-atomic="true">
+        <div><h3>All pages</h3><strong data-views>{{views}}</strong></div>
+        <div><span data-scope>{{scope}}</span><span data-activity>{{activity}}</span></div>
+      </figcaption>
+      <div class="traffic-week" aria-hidden="true">
+        <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+      </div>
+      <ol class="traffic-days">{{days}}</ol>
+      <p data-note>{{note}}</p>
+    </figure>
+  </div>
+  <div class="traffic-footer">
+    <dl><dt>Resume PDF requests</dt><dd>{{downloads}}</dd></dl>
   </div>
 </section>
+<script>
+(() => {
+  const calendar = document.getElementById('traffic-calendar');
+  const picker = document.querySelector('.traffic-picker');
+  const days = calendar.querySelectorAll('li');
+  function select(button) {
+    const previous = picker.querySelector('[aria-pressed=true]');
+    if (button === previous) return;
+    previous.setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-pressed', 'true');
+    const page = JSON.parse(button.dataset.calendar);
+    calendar.querySelector('h3').textContent = button.querySelector('span').textContent;
+    for (const key of ['views', 'scope', 'activity', 'note']) {
+      calendar.querySelector(`[data-${key}]`).textContent = page[key];
+    }
+    const peak = Math.max(...page.daily);
+    days.forEach((day, index) => {
+      const views = page.daily[index];
+      day.dataset.state = !views ? 'empty' : views === peak ? 'peak' : 'active';
+      day.querySelector('b').textContent = views.toLocaleString('en-US');
+    });
+  }
+  picker.addEventListener('mousedown', event => {
+    const button = event.target.closest('button');
+    if (button && event.button === 0) select(button);
+  });
+  picker.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (button && event.detail === 0) select(button);
+  });
+})();
+</script>

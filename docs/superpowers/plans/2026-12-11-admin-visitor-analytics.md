@@ -14,7 +14,7 @@
 
 - Keep Projects at `/admin`; introduce `/admin/visits`. Admin remains owner-only, English, `no-store`, `noindex`, and without page transitions.
 - Keep detailed records for 30 days and non-identifying daily totals for 12 calendar months. No backfill, visitor accounts, tracking cookie, or browser beacon.
-- Enable new collection only with `VISITS_ENABLED=1` in any mode; publish the public notice before enabling it in production. Paused collection skips visitor IP extraction and GeoIP but keeps Admin reads and retention maintenance.
+- Record detailed visits for all eligible public page views in every environment. Deploy the site with the bilingual privacy notice.
 - Eligible public HTML GETs returning `200` or `304` count, including speculative loads; signed owner traffic and obvious bots do not. The metric is a server-observed page load, not proof of attention.
 - Only a server-side GeoIP lookup may disclose the visitor IP to a third party. No paid provider, public analytics, SSH or Pantheon access, or new analytics credential in v1. A future Pantheon reader can use the same read model without direct DB access.
 - All dates in the board use UTC. Summary windows are today so far and the current UTC date plus the preceding 6 or 29 dates; online now uses a rolling five minutes. Chart and breakdowns cover the 30-date window; journal filters never change the overview.
@@ -62,7 +62,7 @@
 
 **Files:** Create `apps/site/visits/geo-ip.ts` and `geo-ip.test.ts`; modify `apps/site/app-container.ts` after Task 2, `infra/site.env.example`, and `infra/DEPLOYMENT.md`.
 
-**Produces:** `createGeoIpLookup(deps?): (ip: string) => Promise<VisitGeography | null>`. Wire it only when both `VISITS_ENABLED=1` and `VISITS_GEOIP_ENABLED=1`; default off. After a successful raw insert, enrich only the stored record and never await enrichment in the public handler.
+**Produces:** `createGeoIpLookup(deps?): (ip: string) => Promise<VisitGeography | null>`. Wire it only when `VISITS_GEOIP_ENABLED=1`. Default to no lookup. After a successful raw insert, enrich only the stored record and never await enrichment in the public handler.
 
 - [ ] **Red:** With injected `fetch` and time, assert no calls for disabled mode, malformed addresses, or private/reserved/non-routable IPv4 and IPv6 (including IPv4-mapped addresses). Assert concurrent same-IP calls share one fetch; success, missing city, timeout, malformed JSON, negative cache, quota and `429` cooldown all have bounded effects. In recorder tests verify enrichment errors still preserve the inserted visit.
 - [ ] **Verify red:** `bun test apps/site/visits/geo-ip.test.ts apps/site/visits/visit-recorder.test.ts` fails for missing behavior.

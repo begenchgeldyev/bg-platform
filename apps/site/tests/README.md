@@ -80,23 +80,23 @@ the real running animation, not substituted text or slowed production timers.
 # Visitor analytics checks
 
 Run the focused Bun tests from the repository root. They probe anonymous page
-and Resume PDF counting, completed public responses (including `304`), paused
-detailed collection without IP extraction, proxy trust, nonblocking writes,
+and Resume PDF counting, detailed visits on eligible responses (including `304`),
+IP extraction, owner and bot exclusions, proxy trust, nonblocking writes,
 maintenance scheduling, and Admin access. Controller tests verify that GET shows
-escaped Audience aggregates, omits Countries when none are known, and does not
-read or expose raw visits. The authorized journal POST contract still works.
+the Audience summary without the prototype controls and does not
+read or expose raw visits. The journal POST tests cover access, body limits, escaping, filters, history
+selectors and stale selections. Recorder and filter tests cover IPv4-mapped IPv6.
+User-Agent tests cover device families, models, reduced strings and versions.
 GeoIP uses stubbed fetch; the tests do not contact the provider:
 
 ```sh
 bun test apps/site/site-fetch.test.ts apps/site/app-container.test.ts apps/site/visits/ apps/site/admin/admin-visits.controller.test.ts
 ```
 
-Detailed capture is off by default, including in local preview. Anonymous counts
-continue with detailed capture off. To exercise detailed collection with recorded visits,
-run a separate local site against a migrated disposable database with
-`VISITS_ENABLED=1`, `VISITS_GEOIP_ENABLED=0`, and `VISITS_TRUST_CADDY` unset for
-direct access. Use synthetic requests; do not enable recording against the shared
-preview database.
+The local preview records detailed visits automatically. A signed-in owner is
+excluded. Use a separate visitor session to check that a public page load appears
+in the journal. For repeatable synthetic runs, use a migrated disposable database
+with `VISITS_GEOIP_ENABLED=0` and `VISITS_TRUST_CADDY` unset for direct access.
 
 The SQL integration test applies committed migrations and truncates `visit_daily_totals`,
 `visits` and `daily_metrics` before each case. Run it only against disposable
@@ -130,8 +130,10 @@ For example, with Docker and the PostgreSQL 17 image:
 
 The migration probe checks that the committed migrations apply and can rerun.
 The repository tests check UTC windows in a non-UTC database session, journal
-filters and ordering, deduplication, transactional rollup and retry, and expiry
-of anonymous page and PDF counts. All rows in these checks are synthetic.
+filters before grouping, missing IPs, multi-day histories, ties, separate group
+and history paging, expired selections and the exact retention cutoff. They also
+cover deduplication, transactional rollup and retry, and expiry of anonymous page
+and PDF counts. All rows in these checks are synthetic.
 
 Run the Admin Visits browser fixture on its own without preview or PostgreSQL:
 
@@ -141,14 +143,26 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium 
 ```
 
 It binds to `127.0.0.1` on an ephemeral port, uses synthetic repositories and an
-injected access decision, and blocks off-origin requests and methods other than
-GET and HEAD. It checks Projects/Visits navigation, 30-day traffic charts,
-rankings and totals, and keyboard navigation across traffic periods and their
-boundaries. On the current period it checks Audience estimates and ranks for
-referring sites, countries, devices, browsers and site languages using fictional
-traffic, along with keyboard disclosure of daily estimates. Historical and
-paused empty views omit Audience. It also checks narrow viewport overflow,
-populated paused state, denied metrics, and login and access-denied views. The
-journal is neither rendered nor read.
+injected access decision, and blocks off-origin requests. It permits GET, HEAD and
+the read-only journal POST. It checks Projects/Visits navigation, the 30-day
+UTC calendar, weekday alignment and period boundaries. It selects pages with
+keyboard, mouse and touch, checks share, active days and peaks, and verifies
+that changing the page leaves sitewide counts and the journal alone. It checks
+that the timeline scrolls independently, stays aligned with Audience when
+history opens or filters change, and starts at the top after paging.
+Historical periods omit
+Audience. It also checks narrow viewport overflow, empty Audience and journal
+states, denied metrics, and login and access-denied views.
+The journal loads automatically only on the current period. The fixture checks
+known and unknown IPs, device details, a two-day history, keyboard and touch
+controls, separate pagers, focus, retry, unchanged summaries, URL and storage
+privacy, and clearing private rows on access loss. The filter dialog checks
+cover applying, clearing and cancelling edits, restoring focus, inline validation,
+retry and dismissal on a narrow touch screen.
 The fixture does not test production routing, authentication, PostgreSQL, or any
 live provider request; it makes no Admin mutations.
+
+With the local preview running, `privacy.browser.ts` checks the footer link by
+keyboard, language switching on `/privacy`, retention and provider text, absence
+of a pop-up and horizontal overflow at 320, 768 and 1440 pixels. It runs as part
+of `bun run test:browser`.

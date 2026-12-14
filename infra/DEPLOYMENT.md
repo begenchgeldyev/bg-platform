@@ -22,8 +22,6 @@ directory on the VPS is root-only. Never put real credentials in Git or logs.
 - `ADMIN_SECRET`: a separate strong random admin password/session signing key.
 - `PORT=8613`
 - `OPENAI_API_KEY=`: optional; the site works without AI access.
-- `VISITS_ENABLED=0`: detailed visit collection is off by default. See the notice
-  requirement below before setting it to `1`.
 - `VISITS_GEOIP_ENABLED=0`: optional external GeoIP, off by default. See the
   activation checks below before setting it to `1`.
 
@@ -32,23 +30,21 @@ password. Changing `ADMIN_SECRET` invalidates existing admin sessions.
 
 ## Visit collection and privacy
 
-Before setting `VISITS_ENABLED=1` in production, determine the applicable privacy
-requirements and publish a public notice explaining what visit data is collected
-(including IP addresses, User-Agents, visited paths, and sanitized referrers),
-why it is collected, and how long it is retained. The app keeps detailed visits
-for 30 days and non-identifying daily totals for 12 calendar months. Review
-backup retention separately. Production Compose does not enable collection.
+Detailed collection starts as soon as the site serves eligible public pages.
+Each eligible page view queues a detailed visit independently of the anonymous
+counter. Resume PDF requests only contribute to the anonymous counter.
 
-If the setting is unset or anything other than `1`, the site does not read visitor
-IP addresses for analytics, write new detailed visits, or run GeoIP lookups.
-Anonymous page and Resume PDF counts, Admin reads, and hourly retention continue.
-To pause detailed collection, unset `VISITS_ENABLED` or set it to `0` and recreate
-the site container.
+Before deployment, review the [English notice](../apps/site/pages/privacy.html)
+and [Russian notice](../apps/site/pages/privacy.ru.html) against the applicable
+privacy requirements. The site stores IP addresses when available, User-Agents,
+visited paths and sanitized referrers with detailed visits for 30 days. It keeps
+daily totals for 12 calendar months. Check backup retention separately.
+After deployment, verify both languages through the footer link to `/privacy`.
 
 ## Optional GeoIP and privacy
 
-GeoIP requires both `VISITS_ENABLED=1` and `VISITS_GEOIP_ENABLED=1`. For collection
-without sending IP addresses to the provider, enable only `VISITS_ENABLED`.
+Only `VISITS_GEOIP_ENABLED=1` enables external location lookups. Leave it unset
+or set it to `0` to record visits without sending IP addresses to the provider.
 No provider credentials are needed.
 
 When enabled, the server sends the visitor's normalized public IP address as

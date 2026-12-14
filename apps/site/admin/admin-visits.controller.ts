@@ -4,7 +4,7 @@ import { renderComponentTemplate } from '../site';
 import { normalizeIp } from '../visits/routable-ip';
 import { renderAdminAccess, renderAdminHeader, renderAdminPage } from './admin-page';
 import { renderTraffic, trafficPeriod } from './traffic';
-import { renderDetailedVisits, renderJournal } from './visits-view';
+import { renderDetailedVisits, renderHistory, renderJournal } from './visits-view';
 
 const headers = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 
@@ -12,13 +12,13 @@ function invalid(message: string, field?: string) {
   return Response.json({ message, field }, { status: 400, headers });
 }
 
-function validated(value: unknown): VisitsJournalFilter | Response {
+function validated(value: unknown): (VisitsJournalFilter & { visitId?: number }) | Response {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid('Invalid filters.');
-  const filter: VisitsJournalFilter = {};
+  const filter: VisitsJournalFilter & { visitId?: number } = {};
   for (const [key, val] of Object.entries(value)) {
-    if (key === 'page') {
-      if (!Number.isSafeInteger(val) || val < 1 || val > 2147483647) return invalid('Invalid page.');
-      filter.page = val;
+    if (key === 'page' || key === 'visitId') {
+      if (!Number.isSafeInteger(val) || val < 1 || val > 2147483647) return invalid(key === 'page' ? 'Invalid page.' : 'Invalid visit.');
+      filter[key] = val;
     } else if (key === 'from' || key === 'to') {
       if (
         typeof val !== 'string' ||
@@ -54,10 +54,9 @@ function validated(value: unknown): VisitsJournalFilter | Response {
 export class AdminVisitsController {
   constructor(
     private readonly deps: {
-      visitsRepository: Pick<VisitsRepository, 'getOverview' | 'listJournal'>;
+      visitsRepository: Pick<VisitsRepository, 'getOverview' | 'listJournal' | 'listHistory'>;
       metricsRepository: Pick<MetricsRepository, 'list'>;
       canReadMetrics: (req: Request) => Promise<boolean>;
-      visitsEnabled: boolean;
       trustCaddy?: boolean;
       projectAccess: ProjectAccessResolver;
     },
@@ -74,21 +73,18 @@ export class AdminVisitsController {
       this.traffic(req, period),
       current ? this.deps.visitsRepository.getOverview(now) : undefined,
     ]);
+    const audience = overview.status === 'fulfilled' ? overview.value : undefined;
+    const metrics = traffic.status === 'fulfilled' ? traffic.value : undefined;
     const content = await renderComponentTemplate('admin/visits.html', {
       header: await renderAdminHeader('Visits'),
+      journal: current ? await renderComponentTemplate('admin/visits-section.html') : '',
       traffic:
-        traffic.status === 'fulfilled'
-          ? (traffic.value?.html ?? '')
-          : `<p role="alert" class="visit-error">Couldn’t load the traffic summary. <a href="${retryUrl}">Try again</a></p>`,
-      overview: current
-        ? renderDetailedVisits({
-            data: overview.status === 'fulfilled' ? overview.value : undefined,
-            pageViews: traffic.status === 'fulfilled' ? traffic.value?.pageViews : undefined,
-            capturePaused: !this.deps.visitsEnabled,
-            now,
-            retryUrl,
-          })
-        : '',
+        traffic.status === 'rejected'
+          ? `<p role="alert" class="visit-error">Couldn’t load the traffic summary. <a href="${retryUrl}">Try again</a></p>`
+          : metrics
+            ? await renderComponentTemplate('admin/metrics.html', metrics.report)
+            : '',
+      overview: current ? renderDetailedVisits({ data: audience, pageViews: metrics?.pageViews, retryUrl }) : '',
       styles: await renderComponentTemplate('admin/visits-styles.html'),
       script: await renderComponentTemplate('admin/visits-script.html'),
     });
@@ -99,8 +95,7 @@ export class AdminVisitsController {
     if (!(await this.deps.canReadMetrics(req))) return null;
     const { dates } = period;
     const rows = await this.deps.metricsRepository.list(dates[0], dates[dates.length - 1]);
-    const { report, pageViews } = renderTraffic(period, rows);
-    return { html: await renderComponentTemplate('admin/metrics.html', report), pageViews };
+    return renderTraffic(period, rows);
   }
 
   async journal(req: Request) {
@@ -114,11 +109,16 @@ export class AdminVisitsController {
       return new Response(null, { status: 415, headers });
     const body = await readJsonWithin(req, 8192);
     if (!body.ok) return invalid('Invalid filter request.');
-    const filter = validated(body.value);
-    if (filter instanceof Response) return filter;
+    const request = validated(body.value);
+    if (request instanceof Response) return request;
+    const { visitId, ...filter } = request;
     try {
-      const journal = await this.deps.visitsRepository.listJournal(filter, new Date());
-      return new Response(await renderJournal(journal, filter), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+      const now = new Date();
+      const html =
+        visitId === undefined
+          ? await renderJournal(await this.deps.visitsRepository.listJournal(filter, now), filter)
+          : await renderHistory(await this.deps.visitsRepository.listHistory(visitId, filter, now));
+      return new Response(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     } catch {
       return new Response(null, { status: 503, headers });
     }

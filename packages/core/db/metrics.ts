@@ -26,7 +26,7 @@ export class MetricsRepository {
   async record(path: string, hits = 1, day = new Date().toISOString().slice(0, 10)) {
     if (!Number.isSafeInteger(hits) || hits < 1 || hits > 2147483647) return;
     const project = /^\/projects\/([1-9]\d{0,9})$/.exec(path);
-    if (!project && !['/', '/projects', '/resume', '/resume.pdf'].includes(path)) return;
+    if (!project && !['/', '/projects', '/resume', '/resume.pdf', '/privacy'].includes(path)) return;
     if (project && Number(project[1]) > 2147483647) return;
     await withAnalyticsTransaction(this.db, (tx) =>
       tx.execute(sql`

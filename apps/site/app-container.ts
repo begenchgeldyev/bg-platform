@@ -27,7 +27,6 @@ export function registerVisitRecorder(
 
 export const container = new Container();
 export const trustCaddy = process.env.VISITS_TRUST_CADDY === '1';
-export const visitsEnabled = process.env.VISITS_ENABLED === '1';
 
 container.registerFactory(ProjectsRepository, () => {
   return new ProjectsRepository(db);
@@ -36,7 +35,7 @@ container.registerFactory(ProjectsRepository, () => {
 container.registerFactory(VisitsRepository, () => new VisitsRepository(db));
 container.registerFactory(MetricsRepository, () => new MetricsRepository(db));
 export const anonymousTraffic = createAnonymousTraffic(container.resolve(MetricsRepository));
-if (visitsEnabled) registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
+registerVisitRecorder(container, { VISITS_GEOIP_ENABLED: process.env.VISITS_GEOIP_ENABLED });
 
 container.registerFactory(ProjectController, (c) => {
   return new ProjectController(c.resolve(ProjectsRepository), projectAccess);
@@ -56,7 +55,6 @@ container.registerFactory(AdminVisitsController, (c) => {
     canReadMetrics: async (req) => Boolean(resolveEmail(req)) && canAccess(req, { actions: 'read', resource: 'metrics' }),
     projectAccess,
     trustCaddy,
-    visitsEnabled,
   });
 });
 

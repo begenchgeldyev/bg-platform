@@ -172,6 +172,11 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     }
   });
 
+  test('includes the public privacy page in anonymous traffic', async () => {
+    await metrics.record('/privacy', 1, '2026-03-31');
+    expect(await metrics.list('2026-03-31', '2026-03-31')).toEqual([{ day: '2026-03-31', path: '/privacy', hits: 1, projectName: null }]);
+  });
+
   test('does not store unknown routes or noncanonical Project keys', async () => {
     for (const path of ['/admin', '/resume?x=1', '/projects/0', '/projects/01', '/projects/2147483648', '/projects/1/']) {
       await metrics.record(path);
@@ -247,10 +252,16 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     await visit('2026-03-01T11:59:59.999Z', { path: '/expired' });
     const cutoff = await visit('2026-03-01T12:00:00.000Z', { path: '/at-cutoff' });
     const inBoard = await visit('2026-03-02T00:00:00.000Z', { path: '/in-board' });
-    await visit('2026-03-31T12:00:00.001Z', { path: '/future' });
+    const future = await visit('2026-03-31T12:00:00.001Z', { path: '/future' });
 
     const journal = await repository.listJournal({}, now);
-    expect(journal.rows.map(({ id }) => id)).toEqual([inBoard, cutoff]);
+    expect(journal.rows).toMatchObject([{ id: inBoard, views: 2 }]);
+    const history = await repository.listHistory(inBoard, {}, now);
+    expect(history.rows.map(({ id }) => id)).toEqual([inBoard, cutoff]);
+    const later = new Date(now.getTime() + 1);
+    expect((await repository.listJournal({}, later)).rows).toMatchObject([{ id: future, views: 2 }]);
+    expect((await repository.listHistory(cutoff, {}, later)).total).toBe(0);
+    expect((await repository.listHistory(inBoard, {}, later)).rows.map(({ id }) => id)).toEqual([inBoard]);
     const overview = await repository.getOverview(now);
     expect(overview.last30Days).toEqual({ views: 1, visitors: 1 });
     expect(overview.paths).toEqual([{ label: '/in-board', views: 1 }]);
@@ -353,7 +364,7 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
     const first = await visit('2026-03-11T00:00:00.000Z', { path: '/project' });
     const ties: number[] = [];
     for (let index = 0; index < 25; index++) {
-      ties.push(await visit('2026-03-12T23:59:59.999Z', { path: '/project' }));
+      ties.push(await visit('2026-03-12T23:59:59.999Z', { path: '/project', userAgent: `Agent ${index}` }));
     }
     await visit('2026-03-10T23:59:59.999Z', { path: '/project' });
     await visit('2026-03-13T00:00:00.000Z', { path: '/project' });
@@ -373,6 +384,53 @@ describe.skipIf(!databaseUrl)('VisitsRepository (disposable PostgreSQL)', () => 
       total: 0,
       page: 1,
     });
+  });
+
+  test('filters across UTC dates and paths before grouping, selecting the newest visit and reading history', async () => {
+    const ids = [];
+    for (const [index, path] of ['/', '/resume', '/resume', '/', '/projects'].entries()) {
+      ids.push(await visit(index < 2 ? '2026-03-30T23:59:59Z' : '2026-03-31T00:00:00Z', { path }));
+    }
+    const journal = await repository.listJournal({}, now);
+    expect(journal).toMatchObject({ total: 1, rows: [{ id: ids[4], views: 5, path: '/projects' }] });
+    expect((await repository.listJournal({ from: '2026-03-31' }, now)).rows[0].views).toBe(3);
+    const filter = { path: '/resume' };
+    expect((await repository.listJournal(filter, now)).rows).toMatchObject([{ id: ids[2], views: 2 }]);
+    expect((await repository.listHistory(ids[2], filter, now)).rows.map((r) => r.id)).toEqual([ids[2], ids[1]]);
+    expect((await repository.listHistory(ids[4], filter, now)).total).toBe(0);
+    expect((await repository.listHistory(ids[4], { ip: '192.0.2.2' }, now)).total).toBe(0);
+  });
+
+  test('separates missing addresses, distinct addresses and different agents even at the same time', async () => {
+    const at = now.toISOString();
+    const first = await visit(at);
+    const second = await visit(at, { userAgent: 'Another' });
+    const third = await visit(at, { ip: '192.0.2.2' });
+    const a = await visit(at, { ip: null });
+    const b = await visit(at, { ip: null });
+    const journal = await repository.listJournal({}, now);
+    expect(journal.total).toBe(5);
+    expect(journal.rows.map((r) => r.id)).toEqual([b, a, third, second, first]);
+    for (const { id } of journal.rows) {
+      expect((await repository.listHistory(id, {}, now)).rows.map((r) => r.id)).toEqual([id]);
+    }
+    expect((await repository.getOverview(now)).today.visitors).toBe(3);
+  });
+
+  test('pages 26 groups independently of a 40-view history', async () => {
+    for (let i = 0; i < 25; i++) await visit(now.toISOString(), { userAgent: `Agent ${i}` });
+    const ids = [];
+    for (let i = 0; i < 40; i++) ids.push(await visit(now.toISOString()));
+    const journal = await repository.listJournal({}, now);
+    expect(journal.total).toBe(26);
+    expect(journal.rows).toHaveLength(25);
+    expect(journal.rows[0]).toMatchObject({ id: ids[39], views: 40 });
+    expect((await repository.listJournal({ page: 2 }, now)).rows).toHaveLength(1);
+    const first = await repository.listHistory(ids[39], {}, now);
+    const last = await repository.listHistory(ids[39], { page: 3 }, now);
+    expect(first).toMatchObject({ page: 1, total: 40 });
+    expect(last).toMatchObject({ page: 2, total: 40 });
+    expect([...first.rows, ...last.rows].map((r) => r.id)).toEqual(ids.toReversed());
   });
 
   test('finalizes the complete first expiry date once across simultaneous and later maintenance', async () => {

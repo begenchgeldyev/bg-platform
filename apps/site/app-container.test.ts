@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 import { Container, db, type VisitGeography, type VisitInput, VisitsRepository } from '@bg/core';
-import { registerVisitRecorder } from './app-container';
+import { registerVisitRecorder, container as siteContainer } from './app-container';
 import { VisitRecorder } from './visits/visit-recorder';
+
+test('the site always provides a visit recorder', () => {
+  expect(siteContainer.resolve(VisitRecorder)).toBeInstanceOf(VisitRecorder);
+});
 
 class VisitStore extends VisitsRepository {
   readonly visits: VisitInput[] = [];

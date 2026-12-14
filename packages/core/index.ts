@@ -15,7 +15,9 @@ export * from './db';
 export { type DailyMetric, MetricsRepository } from './db/metrics';
 export { type Project, type ProjectInput, ProjectsRepository } from './project/project.repository';
 export {
+  JOURNAL_PAGE_SIZE,
   type VisitGeography,
+  type VisitHistoryPage,
   type VisitInput,
   type VisitsJournalFilter,
   type VisitsJournalPage,

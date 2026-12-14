@@ -2,16 +2,9 @@ import type { VisitGeography, VisitInput, VisitsRepository } from '@bg/core';
 import { resolveLang } from '../i18n';
 import { createTrafficWriter, eligiblePageView, type PublicPageView } from './anonymous-traffic';
 import { normalizeIp, normalizeRoutableIp } from './routable-ip';
+import { browserName } from './user-agent';
 
 const MAX_REFERRER_LENGTH = 2048;
-const BROWSERS = [
-  [/\b(?:Edg|EdgA|EdgiOS|Edge)\//i, 'Edge'],
-  [/\b(?:OPR|Opera)\//i, 'Opera'],
-  [/\bSamsungBrowser\//i, 'Samsung Internet'],
-  [/\b(?:Firefox|FxiOS)\//i, 'Firefox'],
-  [/\b(?:Chrome|CriOS|Chromium)\//i, 'Chrome'],
-  [/\bSafari\//i, 'Safari'],
-] as const;
 
 function safeReferrer(raw: string | null): string | null {
   if (!raw || raw.length > MAX_REFERRER_LENGTH) return null;
@@ -34,7 +27,7 @@ function snapshotVisit(req: Request, { path, userAgent }: PublicPageView, peerIp
     referrer: safeReferrer(req.headers.get('referer')),
     userAgent,
     language: resolveLang(req),
-    browser: BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? 'Unknown',
+    browser: browserName(userAgent),
     device: deviceFor(userAgent),
   };
 }
