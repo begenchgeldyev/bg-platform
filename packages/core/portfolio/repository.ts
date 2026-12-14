@@ -53,6 +53,12 @@ async function markPartial(tx: Tx, segment: number, day: string) {
     .values({ segment, day, partial: true })
     .onConflictDoUpdate({ target: [days.segment, days.day], set: { partial: true } });
 }
+// Time samples store their exclusive end. Point events have one timestamp.
+const firstAt = sql`case when ${events.kind}='time' then ${events.at} - (${events.data}->>'ms')::int * interval '1 millisecond' else ${events.at} end`;
+const lastAt = sql`case when ${events.kind}='time' then ${events.at} - interval '1 millisecond' else ${events.at} end`;
+function partId(event: Activity, end: number) {
+  return end === event.at ? event.id : `${event.id}:${end}`;
+}
 function bounds(from: number, to: number) {
   return and(gte(events.at, new Date(from)), lt(events.at, new Date(to)));
 }
@@ -134,7 +140,8 @@ export class PortfolioRepository {
   async gap(at: number) {
     await this.write(at, (tx, s, day) => markPartial(tx, s.id, day));
   }
-  private async write(at: number, run: (tx: Tx, s: Segment, day: string, end: number, ms?: number) => Promise<void>, duration?: number) {
+  private async write(at: number, run: (tx: Tx, s: Segment, day: string, end: number, ms?: number) => Promise<void>, event?: Activity) {
+    const duration = event?.kind === 'time' ? event.ms : undefined;
     await withAnalyticsTransaction(this.db, async (tx) => {
       await lock(tx);
       const now = this.clock();
@@ -146,15 +153,23 @@ export class PortfolioRepository {
         const day = tomskDay(sample, segment.zone);
         const midnightAt = midnight(day, segment.zone);
         const start = duration ? Math.max(midnightAt, segment.starts.getTime(), at - duration) : end;
-        if (now >= midnightAt + DAY + CLOSE) await markPartial(tx, segment.id, day);
-        else await run(tx, segment, day, end, duration ? end - start : undefined);
+        if (now >= midnightAt + DAY + CLOSE) {
+          const [seen] = event
+            ? await tx
+                .select({ id: events.id })
+                .from(events)
+                .where(and(eq(events.profile, event.profile), eq(events.id, partId(event, end))))
+                .limit(1)
+            : [];
+          if (!seen) await markPartial(tx, segment.id, day);
+        } else await run(tx, segment, day, end, duration ? end - start : undefined);
         end = start;
       } while (duration && end > at - duration);
     });
   }
 
   async append(event: Activity) {
-    const { id, profile, at, kind, path, ...data } = event;
+    const { id: _id, profile, at, kind, path, ...data } = event;
     let inserted = false;
     await this.write(
       at,
@@ -171,7 +186,7 @@ export class PortfolioRepository {
         const result = await tx
           .insert(events)
           .values({
-            id: end === at ? id : `${id}:${end}`,
+            id: partId(event, end),
             profile,
             at: new Date(end),
             kind,
@@ -182,7 +197,7 @@ export class PortfolioRepository {
           .returning({ id: events.id });
         inserted ||= Boolean(result.length);
       },
-      kind === 'time' ? event.ms : undefined,
+      event,
     );
     return inserted;
   }
@@ -203,7 +218,9 @@ export class PortfolioRepository {
       async (tx) => {
         const base = { version: 1, zone: TOMSK, asOf: now, from: query.from, to: query.to, report: query.report };
         const conditions = and(
-          bounds(Math.max(cutoff, from), to),
+          gte(events.at, new Date(Math.max(cutoff, from))),
+          lte(events.at, new Date(to)),
+          sql`${lastAt} >= ${new Date(Math.max(cutoff, from)).toISOString()}::timestamptz and ${firstAt} < ${new Date(to).toISOString()}::timestamptz`,
           query.profile ? eq(events.profile, query.profile) : undefined,
           query.report === 'turns' ? eq(events.kind, 'turn') : undefined,
           query.path ? eq(events.path, query.path) : undefined,
@@ -211,15 +228,15 @@ export class PortfolioRepository {
         );
         if (query.report === 'timeline' || query.report === 'turns') {
           if (query.report === 'timeline' && !query.profile) throw Error('Profile required');
-          const rows = await tx.select().from(events).where(conditions).orderBy(events.at, events.id).limit(26).offset(offset);
+          const rows = await tx.select().from(events).where(conditions).orderBy(firstAt, events.at, events.id).limit(26).offset(offset);
           return { ...base, expired: from < cutoff, more: rows.length > 25, rows: rows.slice(0, 25).map(unpack) };
         }
         if (query.report === 'profiles') {
           const rows = await tx
             .select({
               profile: events.profile,
-              first: sql<string>`min(${events.at})`,
-              last: sql<string>`max(${events.at})`,
+              first: sql<string>`min(${firstAt})`,
+              last: sql<string>`max(${lastAt})`,
               questions: sql<number>`count(*) filter(where kind='turn')::int`,
               views: sql<number>`count(*) filter(where kind='view')::int`,
               location: sql<string | null>`max(data->>'country')`,
@@ -228,7 +245,7 @@ export class PortfolioRepository {
             .from(events)
             .where(conditions)
             .groupBy(events.profile)
-            .orderBy(sql`max(${events.at}) desc`, events.profile)
+            .orderBy(sql`max(${lastAt}) desc`, events.profile)
             .limit(26)
             .offset(offset);
           return { ...base, expired: from < cutoff, more: rows.length > 25, rows: rows.slice(0, 25) };

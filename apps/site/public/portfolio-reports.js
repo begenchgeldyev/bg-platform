@@ -147,11 +147,12 @@
     const conversations = new Map();
     let last;
     for (const e of r.rows) {
-      if (last === undefined || e.at - last >= 1800000)
-        add(list, 'h4', `${last === undefined ? 'Activity from' : 'New period at'} ${date(e.at)}`);
-      last = e.at;
+      const start = e.kind === 'time' ? e.at - e.ms : e.at;
+      if (last === undefined || start - last >= 1800000)
+        add(list, 'h4', `${last === undefined ? 'Activity from' : 'New period at'} ${date(start)}`);
+      last = Math.max(last ?? 0, e.at);
       const card = add(list, 'article');
-      add(card, 'strong', `${date(e.at)} · ${e.path}`);
+      add(card, 'strong', `${date(start)} · ${e.path}`);
       if (e.kind === 'turn') {
         add(card, 'p', `Conversation ${e.conversation} · ${e.outcome}`);
         let group = conversations.get(e.conversation);

@@ -46,6 +46,7 @@ const controller = new AdminVisitsController({
       return {
         report,
         rows: [
+          { kind: 'time', at: Date.parse('2026-12-13T17:00:00Z'), ms: 10000, path: '/projects/3' },
           { kind: 'turn', at: Date.now(), conversation: 'first', outcome: 'ok', path: '/', question: marker, answer: 'fixture reply' },
         ],
       };
@@ -146,6 +147,7 @@ try {
   await board.getByRole('button', { name: 'Read conversation' }).press('Enter');
   await board.getByText('fixture reply').waitFor();
   assert.ok((await board.innerText()).includes(marker));
+  assert.ok((await board.innerText()).includes('23:59:50 · /projects/3'));
   assert.equal(await board.locator('img').count(), 0);
   assert.equal(page.url(), `${origin}/admin/visits`);
   assert.equal(await board.evaluate((el: HTMLElement) => el.scrollWidth > el.clientWidth + 1), false);

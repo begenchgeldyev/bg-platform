@@ -651,11 +651,32 @@ describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
       await store.append({ ...view, id: 'request', kind: 'pdf', at: t + 100 });
       t += 86400000;
       await store.append({ ...view, id: 'two', at: t });
-      t += 86400000 + 1000000;
+      const sample = { ...view, profile: 'overlap', kind: 'time' as const, id: 'boundary', ms: 30000, at: t + 20000 };
+      t += 14 * 60000;
+      expect(await store.append(sample)).toBe(true);
+      t += 2 * 60000;
+      expect(await store.append(sample)).toBe(false);
+      const firstDay = { from: '2026-10-05', to: '2026-10-05' };
+      const secondDay = { from: '2026-10-06', to: '2026-10-06' };
+      const timeline = { report: 'timeline' as const, profile: sample.profile };
+      expect(await store.read({ ...timeline, ...firstDay })).toMatchObject({ rows: [{ at: start + 86400000, ms: 10000 }] });
+      expect(await store.read({ ...timeline, ...secondDay })).toMatchObject({ rows: [{ at: sample.at, ms: 20000 }] });
+      const profiles = await store.read({ ...firstDay, report: 'profiles' });
+      if (!('rows' in profiles)) throw Error('Missing profiles');
+      const row = profiles.rows[0];
+      if (!row || !('last' in row)) throw Error('Missing profile bounds');
+      expect(row.profile).toBe(sample.profile);
+      expect(new Date(row.first).getTime()).toBe(start + 86400000 - 10000);
+      expect(new Date(row.last).getTime()).toBe(start + 86400000 - 1);
+      expect(await store.read({ ...firstDay, report: 'summary' })).toMatchObject({
+        coverage: { partial: false },
+        observed: { activeMs: 10000 },
+      });
+      t += 86400000 + 40000;
       await store.rollupAndPrune(new Date(t));
       const query = { report: 'summary' as const, from: '2026-10-05', to: '2026-10-06' };
       const report = await store.read(query);
-      expect(report).toMatchObject({ visitors: 1, views: 2, observed: { questions: 1, downloads: [{ label: 'github', count: 1 }] } });
+      expect(report).toMatchObject({ visitors: 2, views: 2, observed: { questions: 1, downloads: [{ label: 'github', count: 1 }] } });
       expect(JSON.stringify(report)).not.toContain('private-marker');
       const history = () => store.read({ ...query, report: 'timeline', profile });
       expect(JSON.stringify(await history())).toContain('private-marker');
@@ -667,10 +688,10 @@ describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
       await store.rollupAndPrune(new Date(t));
       expect(await store.read(query)).toMatchObject({
         visitors: null,
-        daily: [{ totals: { visitors: 1, questions: 1 } }, { totals: { visitors: 1 } }],
+        daily: [{ totals: { visitors: 2, questions: 1 } }, { totals: { visitors: 2 } }],
       });
       expect(await client`select * from portfolio_events where data->>'question' is not null`).toHaveLength(0);
-      expect(await store.read({ ...query, to: query.from })).toMatchObject({ visitors: 1 });
+      expect(await store.read({ ...query, to: query.from })).toMatchObject({ visitors: 2 });
       t = Date.parse('2026-11-12T10:00:00Z');
       await store.activate(false, 'UTC');
       await store.record('/', 1, t);
