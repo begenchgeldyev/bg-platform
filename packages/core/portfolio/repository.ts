@@ -134,38 +134,56 @@ export class PortfolioRepository {
   async gap(at: number) {
     await this.write(at, (tx, s, day) => markPartial(tx, s.id, day));
   }
-  private async write(at: number, run: (tx: Tx, s: Segment, day: string) => Promise<void>) {
+  private async write(at: number, run: (tx: Tx, s: Segment, day: string, end: number, ms?: number) => Promise<void>, duration?: number) {
     await withAnalyticsTransaction(this.db, async (tx) => {
       await lock(tx);
-      const segment = await segmentAt(tx, at);
-      const day = tomskDay(at, segment.zone);
-      if (this.clock() >= midnight(day, segment.zone) + DAY + CLOSE) {
-        await markPartial(tx, segment.id, day);
-        return;
-      }
-      await run(tx, segment, day);
+      const now = this.clock();
+      let end = at;
+      // An interval ending exactly at midnight belongs to the preceding bucket.
+      do {
+        const sample = duration ? end - 1 : end;
+        const segment = await segmentAt(tx, sample);
+        const day = tomskDay(sample, segment.zone);
+        const midnightAt = midnight(day, segment.zone);
+        const start = duration ? Math.max(midnightAt, segment.starts.getTime(), at - duration) : end;
+        if (now >= midnightAt + DAY + CLOSE) await markPartial(tx, segment.id, day);
+        else await run(tx, segment, day, end, duration ? end - start : undefined);
+        end = start;
+      } while (duration && end > at - duration);
     });
   }
+
   async append(event: Activity) {
     const { id, profile, at, kind, path, ...data } = event;
     let inserted = false;
-    await this.write(at, async (tx, s) => {
-      if (!s.profiles) return;
-      if (kind === 'pdf') {
-        const [recent] = await tx
-          .select({ id: events.id })
-          .from(events)
-          .where(and(eq(events.profile, profile), bounds(at - PERIOD + 1, at + 1)))
-          .limit(1);
-        if (!recent) return;
-      }
-      const result = await tx
-        .insert(events)
-        .values({ id, profile, at: new Date(at), kind, path, data: sql`${JSON.stringify(data)}::text::jsonb` })
-        .onConflictDoNothing()
-        .returning({ id: events.id });
-      inserted = Boolean(result.length);
-    });
+    await this.write(
+      at,
+      async (tx, s, _day, end, ms) => {
+        if (!s.profiles) return;
+        if (kind === 'pdf') {
+          const [recent] = await tx
+            .select({ id: events.id })
+            .from(events)
+            .where(and(eq(events.profile, profile), bounds(at - PERIOD + 1, at + 1)))
+            .limit(1);
+          if (!recent) return;
+        }
+        const result = await tx
+          .insert(events)
+          .values({
+            id: end === at ? id : `${id}:${end}`,
+            profile,
+            at: new Date(end),
+            kind,
+            path,
+            data: sql`${JSON.stringify(ms ? { ...data, ms } : data)}::text::jsonb`,
+          })
+          .onConflictDoNothing()
+          .returning({ id: events.id });
+        inserted ||= Boolean(result.length);
+      },
+      kind === 'time' ? event.ms : undefined,
+    );
     return inserted;
   }
   async enrich(profile: string, id: string, geo: { city: string | null; country: string | null }) {
@@ -226,7 +244,10 @@ export class PortfolioRepository {
           .from(days)
           .where(and(gte(days.day, counterFrom), lte(days.day, query.to)))
           .orderBy(days.day, days.segment);
-        const history = stored.filter((d) => d.day >= retainedFrom && ranges.some((s) => s.id === d.segment && s.zone === TOMSK));
+        const history = stored
+          .filter((d) => d.day >= retainedFrom && ranges.some((s) => s.id === d.segment && s.zone === TOMSK))
+          // A late loss marker may also invalidate a previously finalized zero.
+          .map((d) => (d.partial && (d.totals as { visitors?: number } | null)?.visitors === 0 ? { ...d, totals: {} } : d));
         const partial =
           query.from < retainedFrom ||
           from < (ranges[0]?.start ?? Infinity) ||
@@ -348,20 +369,21 @@ export class PortfolioRepository {
             if (!missing && budget-- <= 0) return;
             const rows = missing || !s.profiles ? null : await observations(tx, Math.max(cutoff, a - PERIOD), Math.min(now, b + 60000));
             const summary = rows && !rows.truncated ? activitySummary(rows.events, a, b) : null;
-            const aggregate = summary
-              ? {
-                  visitors: summary.visitors,
-                  questions: summary.questions,
-                  outcomes: summary.outcomes,
-                  periods: summary.periods,
-                  activeMs: summary.activeMs,
-                  measured: summary.measured,
-                  pages: summary.pages,
-                  devices: summary.devices,
-                }
-              : {};
-            const totals = sql`${JSON.stringify(aggregate)}::text::jsonb`;
             const partial = !!existing?.partial || missing || !!rows?.truncated || a !== start || b !== start + DAY;
+            const aggregate =
+              summary && (!partial || summary.visitors > 0)
+                ? {
+                    visitors: summary.visitors,
+                    questions: summary.questions,
+                    outcomes: summary.outcomes,
+                    periods: summary.periods,
+                    activeMs: summary.activeMs,
+                    measured: summary.measured,
+                    pages: summary.pages,
+                    devices: summary.devices,
+                  }
+                : {};
+            const totals = sql`${JSON.stringify(aggregate)}::text::jsonb`;
             await tx
               .insert(days)
               .values({ segment: s.id, day, totals, partial })

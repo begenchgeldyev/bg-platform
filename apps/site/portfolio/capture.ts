@@ -57,6 +57,7 @@ async function destination(control: string, path: string, raw: unknown, base: st
       ? (configured.host + configured.pathname).slice(0, 200)
       : undefined;
   }
+  if (path === '/projects' && control === 'link' && key === 'https://github.com/search') return 'github.com/search';
   if (!local) return ['command', 'link', 'contact'].includes(control) && contacts.has(key) ? u.host + u.pathname : undefined;
   if (control === 'navigation' && ['/', '/resume', '/projects', '/privacy'].includes(u.pathname)) return u.pathname;
   if ((control === 'pdf' || control === 'command') && u.pathname === '/public/Begench-Geldyev-Resume.pdf') return '/resume.pdf';
@@ -211,12 +212,9 @@ export class Capture {
       v.ms > 0 &&
       v.ms <= 60000 &&
       v.ms <= elapsed &&
-      typeof v.focus === 'number' &&
-      Number.isInteger(v.focus) &&
-      v.focus >= 0 &&
-      v.focus <= elapsed
+      (v.focus === null || (typeof v.focus === 'number' && Number.isInteger(v.focus) && v.focus >= 0 && v.focus <= elapsed))
     ) {
-      this.save({ ...base, kind: 'time', ms: v.ms, focus: Number(issued) + v.focus });
+      this.save({ ...base, kind: 'time', ms: v.ms, focus: v.focus === null ? 0 : Number(issued) + v.focus });
     } else if (v.kind === 'action' && typeof v.control === 'string' && action.test(v.control)) {
       let target: string | undefined;
       try {

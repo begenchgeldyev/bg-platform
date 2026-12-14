@@ -3,7 +3,7 @@
   const nav = performance.getEntriesByType('navigation')[0];
   const page = nav?.serverTiming?.find((item) => item.name === 'portfolio')?.description;
   const elapsed = () => Math.max(0, Math.floor(performance.now() - (nav?.responseStart ?? 0)));
-  let focus = elapsed();
+  let focus = document.hasFocus() ? elapsed() : null;
   const send = (data) => {
     const body = JSON.stringify({ id: crypto.randomUUID(), path: location.pathname, page, elapsed: elapsed(), ...data });
     if (data.kind === 'time' && navigator.sendBeacon?.('/api/activity', new Blob([body], { type: 'application/json' }))) return;

@@ -109,6 +109,9 @@ try {
   await page.route('**/*', (route: { request: () => { url: () => string }; continue: () => unknown; abort: () => unknown }) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
+  await page.addInitScript(() => {
+    document.hasFocus = () => false;
+  });
   await page.goto('/projects?utm_source=portfolio&extra=secret');
   await page.evaluate(() => {
     const a = document.createElement('a');
@@ -125,6 +128,12 @@ try {
     ),
     page.getByText('Card').press('Enter'),
   ]);
+  const sample = page.waitForRequest(
+    (req: { url: () => string; postDataJSON: () => { kind: string } }) =>
+      req.url().endsWith('/api/activity') && req.postDataJSON().kind === 'time',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  assert.equal((await sample).postDataJSON().focus, null);
   await page.goto('/admin/visits');
   const board = page.locator('#portfolio-reports');
   await board.getByText(/2 distinct profiles/).waitFor();

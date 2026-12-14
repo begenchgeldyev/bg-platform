@@ -691,6 +691,11 @@ describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
       expect(await store.append(late)).toBe(true);
       t += 120000;
       expect(await store.append({ ...late, id: 'late' })).toBe(false);
+      const crossing = { ...view, kind: 'time' as const, page: 'p', id: 'crossing', at: midnight + 86400000 + 20000, ms: 30000 };
+      expect(await store.append(crossing)).toBe(true);
+      expect(await store.append(crossing)).toBe(false);
+      expect(await store.read({ ...query, from: '2026-11-13', to: '2026-11-13' })).toMatchObject({ observed: { activeMs: 0 } });
+      expect(await store.read({ ...query, from: '2026-11-14', to: '2026-11-14' })).toMatchObject({ observed: { activeMs: 20000 } });
       // Each maintenance pass closes at most seven retained buckets after the simulated outage.
       for (let pass = 0; pass < 6; pass++) await store.rollupAndPrune(new Date(t));
       expect(await store.read({ ...query, from: '2026-11-13', to: '2026-11-13' })).toMatchObject({
@@ -703,9 +708,16 @@ describe.skipIf(!databaseUrl)('Portfolio measurements', () => {
         views: null,
         coverage: { partial: true },
       });
+      await store.rollupAndPrune(new Date(t));
+      const outage = await store.read({ ...query, report: 'daily', from: '2026-11-15', to: '2026-11-15' });
+      expect(outage).toMatchObject({ rows: [{ partial: true }] });
+      expect(JSON.stringify(outage)).not.toContain('"visitors":0');
+      expect(JSON.stringify(outage)).not.toContain('"questions":0');
       const utcDay = Date.parse('2026-11-18T00:00:00Z');
       t = utcDay - 8 * 3600000;
       await store.activate(false, 'UTC');
+      expect(await store.append({ ...crossing, id: 'disabled', at: t + 10000 })).toBe(true);
+      expect(await store.read({ ...query, from: '2026-11-17', to: '2026-11-17' })).toMatchObject({ observed: { activeMs: 20000 } });
       await store.record('/', 4, t);
       t += 2 * 3600000;
       await store.record('/', 5, t);

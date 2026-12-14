@@ -107,5 +107,19 @@ test('only issued page and configured links are accepted, and delayed samples ke
     [Date.parse('2026-12-14T16:59:01Z'), 'github.com/sample/project'],
     [Date.parse('2026-12-14T16:59:02Z'), undefined],
   ]);
+  const listing = new Response('');
+  capture.page(new Request(`${origin}/projects`, { headers: { cookie } }), listing, '/projects', null);
+  const link = {
+    path: '/projects',
+    page: listing.headers.get('server-timing')?.split('"')[1],
+    control: 'link',
+    destination: 'https://github.com/search?q=secret',
+  };
+  expect((await send(link)).status).toBe(204);
+  expect(events.at(-1)?.destination).toBe('github.com/search');
+  expect((await send({ ...link, destination: 'https://github.com/search/private' })).status).toBe(400);
+  expect((await send({ control: 'link', destination: link.destination })).status).toBe(400);
+  expect((await send({ kind: 'time', ms: 500, focus: null })).status).toBe(204);
+  expect(events.at(-1)?.focus).toBe(0);
   expect(JSON.stringify(events)).not.toContain('secret');
 });
