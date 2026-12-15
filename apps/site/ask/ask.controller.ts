@@ -10,6 +10,7 @@ import {
 } from 'ai';
 import type { RateLimiter } from '../http/rate-limit';
 import { errorResponse, readBodyWithin, refuseCrossSite, refuseNonJson } from '../http/requests';
+import type { Turn } from '../portfolio/operations';
 import { buildInstructions } from './instructions';
 import { createVirtualTools, plainBounded, type VirtualToolDeps, withAbort } from './virtual-tools';
 
@@ -24,6 +25,7 @@ export const ASK_LIMITS = {
 
 type AskControllerDeps = VirtualToolDeps & {
   model: LanguageModel | null;
+  observe?: (req: Request, turn: Turn) => void;
   rateLimiter: RateLimiter;
   loadResumeText: () => Promise<string>;
 };
@@ -69,9 +71,6 @@ export class AskController {
 
   async handle(req: Request, clientIp: string): Promise<Response> {
     const { model, rateLimiter, loadResumeText } = this.deps;
-    if (!model) {
-      return errorResponse(503, 'assistant is offline');
-    }
 
     const crossSite = refuseCrossSite(req);
     if (crossSite) {
@@ -98,8 +97,10 @@ export class AskController {
     }
 
     let messages: UIMessage[];
+    let conversation = '';
     try {
-      const body: { messages?: unknown } = JSON.parse(raw);
+      const body: { messages?: unknown; id?: unknown } = JSON.parse(raw);
+      if (typeof body.id === 'string' && body.id.length <= 80) conversation = body.id;
       messages = await validateUIMessages({ messages: body.messages });
     } catch {
       return errorResponse(400, 'invalid request');
@@ -110,11 +111,42 @@ export class AskController {
       return errorResponse(400, violation);
     }
 
-    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(ASK_LIMITS.timeoutMs)]);
+    const timeout = AbortSignal.timeout(ASK_LIMITS.timeoutMs);
+    const signal = AbortSignal.any([req.signal, timeout]);
+    const at = Date.now();
+    const question = messages[messages.length - 1];
+    let settled = false;
+    const complete = (reason: Turn['outcome'], answer = '') => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', cancel);
+      const outcome = timeout.aborted ? 'timeout' : req.signal.aborted ? 'cancelled' : reason;
+      try {
+        this.deps.observe?.(req, {
+          at,
+          id: question.id.slice(0, 128),
+          conversation,
+          question: messageText(question),
+          outcome,
+          answer: outcome === 'ok' ? answer : '',
+        });
+      } catch {
+        console.warn('Terminal observation unavailable');
+      }
+    };
+    function cancel() {
+      complete('cancelled');
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+    if (!model) {
+      complete('offline');
+      return errorResponse(503, 'assistant is offline');
+    }
     let resumeText: string;
     try {
       resumeText = plainBounded(await withAbort(loadResumeText(), signal), 12000);
     } catch {
+      complete('resume');
       return errorResponse(503, 'assistant is unavailable');
     }
     const virtual = createVirtualTools({ ...this.deps, loadResumeText: async () => resumeText }, signal);
@@ -134,15 +166,31 @@ export class AskController {
       maxRetries: 0,
       timeout: ASK_LIMITS.timeoutMs,
       abortSignal: signal,
-      onError: ({ error }) => console.error('ask: generation failed', error),
+      onError: () => complete('upstream'),
     });
 
+    let answer = '';
+    let finished = false;
+    const stream = toUIMessageStream({
+      stream: result.stream,
+      sendReasoning: false,
+      onError: () => 'The assistant hit an error. Try again later.',
+    });
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream({
-        stream: result.stream,
-        sendReasoning: false,
-        onError: () => 'The assistant hit an error. Try again later.',
-      }),
+      stream: stream.pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            if (chunk.type === 'text-delta') answer += chunk.delta;
+            if (chunk.type === 'error') complete('upstream');
+            if (chunk.type === 'abort') complete('interrupted');
+            if (chunk.type === 'finish') finished = chunk.finishReason === 'stop';
+            controller.enqueue(chunk);
+          },
+          flush() {
+            complete(!finished ? 'interrupted' : answer.trim() ? 'ok' : 'empty', answer);
+          },
+        }),
+      ),
     });
   }
 }

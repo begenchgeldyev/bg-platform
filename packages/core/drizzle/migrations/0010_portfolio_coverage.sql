@@ -1,0 +1,1 @@
+ALTER TABLE "portfolio_segments" ADD COLUMN "last_seen" timestamp with time zone;

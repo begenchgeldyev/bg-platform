@@ -166,3 +166,18 @@ With the local preview running, `privacy.browser.ts` checks the footer link by
 keyboard, language switching on `/privacy`, retention and provider text, absence
 of a pop-up and horizontal overflow at 320, 768 and 1440 pixels. It runs as part
 of `bun run test:browser`.
+
+## Portfolio and Pantheon
+
+The disposable PostgreSQL suite above also exercises migrations 0009 and 0010, restart gaps, UTC rollback buckets, retained
+distinct counts across two closed dates, independent transcript expiry, delayed
+counter writes across two UTC segments and the Tomsk intake deadline. The
+ordinary Bun suite uses a temporary SQLite journal and injected AI SDK streams.
+No provider credentials or real Telegram messages are needed.
+
+Run `bun apps/site/tests/portfolio.browser.ts` with the same Playwright settings
+as the browser suite. It starts a loopback fixture with synthetic data. Only the
+activity collector and read-only report accept POST. The check covers cookie
+confirmation, dynamic keyboard links, cross-origin and permission denial,
+profile navigation, literal rendering of hostile text and a 320px viewport.
+The separate Admin GET-only fixture retains its original no-write assertions.

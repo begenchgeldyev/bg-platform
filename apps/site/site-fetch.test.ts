@@ -133,7 +133,7 @@ test('preserves qualified Resume PDF counts without recording a detailed visit',
     await fetch(request('/public//Begench-Geldyev-Resume.pdf'), socket);
     expect((await fetch(request('/public/missing.pdf'), socket)).status).toBe(404);
     await turn();
-    expect(counts).toEqual(['/resume.pdf', '/resume.pdf', '/resume.pdf']);
+    expect(counts).toEqual(['/resume.pdf', '/resume.pdf']);
     expect(raw).toEqual([]);
   } finally {
     if (previous === undefined) delete process.env.ADMIN_SECRET;

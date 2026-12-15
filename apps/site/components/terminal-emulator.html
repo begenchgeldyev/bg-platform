@@ -258,6 +258,10 @@
 
     // Only literal manual command syntax dispatches commands. Sentences such
     // as "projects you built?" must never cause navigation or link opening.
+    if (manual) {
+      const detail = cmd === 'open' && Object.hasOwn(LINKS, args[0]) ? LINKS[args[0]] : cmd;
+      document.dispatchEvent?.(new CustomEvent('portfolio-command', { detail }));
+    }
     if (!manual) {
       chat(trimmed);
       return;

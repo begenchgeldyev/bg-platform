@@ -5,7 +5,7 @@ const MAX_USER_AGENT_LENGTH = 1024;
 const MAX_CONCURRENT = 4;
 const MAX_PENDING_VISITS = 32;
 const MAX_PENDING_COUNTERS = 2_048;
-const BOT = /\b(?:[\w-]*bot|crawler|spider|slurp|headlesschrome|curl|wget)\b/i;
+export const BOT = /\b(?:[\w-]*bot|crawler|spider|slurp|headlesschrome|curl|wget)\b/i;
 
 export type PublicPageView = { path: string; userAgent: string };
 
@@ -36,6 +36,7 @@ export function createTrafficWriter<T extends object>(
   write: (input: T) => Promise<void>,
   failureMessage: string,
   limit = MAX_PENDING_VISITS,
+  failed?: (input: T) => void,
 ) {
   const queue: T[] = [];
   let active = 0;
@@ -44,6 +45,7 @@ export function createTrafficWriter<T extends object>(
     try {
       await write(input);
     } catch {
+      failed?.(input);
       console.warn(failureMessage);
     } finally {
       active--;
@@ -61,38 +63,47 @@ export function createTrafficWriter<T extends object>(
   }
 
   return (prepare: () => T) => {
-    if (active + queue.length >= limit) return;
+    if (active + queue.length >= limit) return false;
     queue.push(prepare());
     drain();
+    return true;
   };
 }
 
-type Counter = { day: string; path: string; hits: number };
+type Counter = { observed: number; day: string; path: string; hits: number };
 
-export function createAnonymousTraffic(repository: Pick<MetricsRepository, 'record'>, now = () => new Date()) {
+export function createAnonymousTraffic(
+  repository: Pick<MetricsRepository, 'record'>,
+  now = () => new Date(),
+  local?: { gap?: (at: number) => void; day: (at: number) => string; record: (path: string, hits: number, at: number) => Promise<void> },
+) {
   const pending = new Map<string, Counter>();
   const write = createTrafficWriter(
-    ({ day, path, hits }: Counter) => {
+    ({ day, path, hits, observed }: Counter) => {
       pending.delete(day + path);
-      return repository.record(path, hits, day);
+      return local ? local.record(path, hits, observed) : repository.record(path, hits, day);
     },
     'Traffic: record failed',
     MAX_PENDING_COUNTERS,
+    ({ observed }) => local?.gap?.(observed),
   );
 
   function record(path: string) {
-    const day = now().toISOString().slice(0, 10);
+    const time = now();
+    const observed = time.getTime();
+    const day = local ? local.day(observed) : time.toISOString().slice(0, 10);
     const key = day + path;
     const counter = pending.get(key);
     if (counter) {
       counter.hits++;
       return;
     }
-    write(() => {
-      const counter = { day, path, hits: 1 };
+    const queued = write(() => {
+      const counter = { day, path, hits: 1, observed };
       pending.set(key, counter);
       return counter;
     });
+    if (!queued) local?.gap?.(observed);
   }
 
   return { record };

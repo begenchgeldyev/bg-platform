@@ -64,6 +64,20 @@
       "when": 1797074304574,
       "tag": "0008_lowercase_pantheon_add_interpreter_github_link",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797244951477,
+      "tag": "0009_portfolio_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797247699471,
+      "tag": "0010_portfolio_coverage",
+      "breakpoints": true
     }
   ]
 }

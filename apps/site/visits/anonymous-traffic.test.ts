@@ -74,3 +74,20 @@ test('anonymous writes bound distinct keys, keep accumulating pending hits and r
   await turn();
   expect(attempts.slice(2048)).toEqual(['/projects/5', '/projects/6', '/projects/2049']);
 });
+
+test('correlates failed or dropped anonymous counters with the time they were observed', async () => {
+  const gaps: number[] = [];
+  const now = new Date('2026-12-14T16:59:59Z');
+  const fail = Promise.withResolvers<void>();
+  const writer = createAnonymousTraffic({ record: async () => {} }, () => now, {
+    day: () => '2026-12-14',
+    record: (_p) => (_p === '/projects/0' ? fail.promise : new Promise<void>(() => {})),
+    gap: (at) => gaps.push(at),
+  });
+  for (let i = 0; i < 2049; i++) writer.record(`/projects/${i}`);
+  await turn();
+  expect(gaps).toEqual([now.getTime()]);
+  fail.reject(Error('offline'));
+  await turn();
+  expect(gaps).toEqual([now.getTime(), now.getTime()]);
+});

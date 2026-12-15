@@ -1,5 +1,8 @@
 import type { MetricsRepository, ProjectAccessResolver, VisitsJournalFilter, VisitsRepository } from '@bg/core';
+import { tomskDay } from '@bg/core';
 import { readJsonWithin, refuseCrossSite } from '../http/requests';
+import { type ReportStore, reply, report } from '../portfolio/api';
+import { sameOrigin } from '../portfolio/capture';
 import { renderComponentTemplate } from '../site';
 import { normalizeIp } from '../visits/routable-ip';
 import { renderAdminAccess, renderAdminHeader, renderAdminPage } from './admin-page';
@@ -57,11 +60,23 @@ export class AdminVisitsController {
       visitsRepository: Pick<VisitsRepository, 'getOverview' | 'listJournal' | 'listHistory'>;
       metricsRepository: Pick<MetricsRepository, 'list'>;
       canReadMetrics: (req: Request) => Promise<boolean>;
+      visitsEnabled?: boolean;
+      portfolio?: ReportStore;
       trustCaddy?: boolean;
       projectAccess: ProjectAccessResolver;
     },
   ) {}
 
+  async report(req: Request) {
+    if (
+      !this.deps.portfolio ||
+      !sameOrigin(req, this.deps.trustCaddy) ||
+      (await this.deps.projectAccess(req)) !== 'editor' ||
+      !(await this.deps.canReadMetrics(req))
+    )
+      return reply(null, 403);
+    return report(req, this.deps.portfolio, true);
+  }
   async page(req: Request) {
     const access = await this.deps.projectAccess(req);
     if (req.method === 'HEAD') return new Response(null, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
@@ -75,7 +90,16 @@ export class AdminVisitsController {
     ]);
     const audience = overview.status === 'fulfilled' ? overview.value : undefined;
     const metrics = traffic.status === 'fulfilled' ? traffic.value : undefined;
+
+    const showPortfolio = this.deps.portfolio && metrics;
     const content = await renderComponentTemplate('admin/visits.html', {
+      portfolio: showPortfolio
+        ? await renderComponentTemplate('admin/portfolio.html', {
+            today: tomskDay(now.getTime()),
+            paused: this.deps.visitsEnabled ? '' : 'Detailed collection is paused.',
+          })
+        : '',
+      archive: showPortfolio ? '<h2 class="visit-heading mt-6">Legacy reports · UTC</h2>' : '',
       header: await renderAdminHeader('Visits'),
       journal: current ? await renderComponentTemplate('admin/visits-section.html') : '',
       traffic:

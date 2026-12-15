@@ -5,15 +5,19 @@
     <span class="projects-header-cursor" aria-hidden="true"></span>
   </header>
   <article class="space-y-8 text-[15px] leading-7 text-on-surface-variant">
-    <p>I use traffic statistics to understand which pages people read and how they find this portfolio. Only I can view the visit journal.</p>
+    <p>I use traffic statistics to understand which pages people read and how they find this portfolio.</p>
     <section>
       <h2 class="text-lg font-bold text-on-surface mb-2">What I count</h2>
       <p>The site counts page views and requests for my Resume PDF. I keep daily totals for 12 months. These totals contain no raw IP addresses or User-Agent strings.</p>
     </section>
     <section>
       <h2 class="text-lg font-bold text-on-surface mb-2">Detailed visits</h2>
-      <p>The site keeps detailed visits for 30 days. It records the time, page path, site language, IP address when available and the referring page if your browser sends it. The journal omits query strings and fragments from both paths.</p>
-      <p class="mt-3">The site also saves the User-Agent string your browser sends. It can reveal your device model, operating system, browser and their versions. I estimate visitor numbers by grouping visits with the same IP address and User-Agent. This estimate can be inaccurate. The site sets no analytics cookies.</p>
+      <p>{{ collectionInfo }}</p>
+      <p class="mt-3">The site keeps detailed visits for 30 days when collection is enabled. Your User-Agent can reveal the device model, operating system and browser version. Time, site language and source labels help explain how people find the site. Blocking cookies limits analytics to anonymous page and PDF counts.</p>
+    </section>
+    <section>
+      <h2 class="text-lg font-bold text-on-surface mb-2">Terminal</h2>
+      <p>The Terminal sends your question and recent conversation to the AI provider to answer you. Please leave out personal information and secrets. With detailed collection enabled, the site owner and Zeus, his AI assistant, can read saved conversations and visit details. On request, AI may process these records and send them to the owner’s private Telegram chat. These services have their own retention policies.</p>
     </section>
     <section>
       <h2 class="text-lg font-bold text-on-surface mb-2">Approximate location</h2>

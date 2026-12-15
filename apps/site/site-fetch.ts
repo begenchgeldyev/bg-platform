@@ -1,15 +1,18 @@
+import { sessionEmail } from '@bg/core';
 import { type ClientBundle, serveClientBundle } from './client-bundle';
 import { resolveLang } from './i18n';
+import { type Capture, clearProfile } from './portfolio/capture';
 import type { ProjectController } from './project/project.controller';
 import { renderPage, servePublicAsset } from './site';
-import { type createAnonymousTraffic, eligiblePageView, isResumePdfView } from './visits/anonymous-traffic';
+import { BOT, type createAnonymousTraffic, eligiblePageView, isResumePdfView } from './visits/anonymous-traffic';
 import type { VisitRecorder } from './visits/visit-recorder';
 
 type SiteFetchDependencies = {
   projects: () => Pick<ProjectController, 'getPageById' | 'patch' | 'delete'>;
   askChatBundle: ClientBundle | null;
   anonymousTraffic: ReturnType<typeof createAnonymousTraffic>;
-  visitRecorder: Pick<VisitRecorder, 'recordPage'>;
+  capture?: Capture;
+  visitRecorder?: Pick<VisitRecorder, 'recordPage'>;
   trustCaddy: boolean;
 };
 
@@ -27,12 +30,22 @@ export function redirectLegacyMetrics(req: Request): Response {
   });
 }
 
-export function createSiteFetch({ projects, askChatBundle, anonymousTraffic, visitRecorder, trustCaddy }: SiteFetchDependencies) {
+export function createSiteFetch({ projects, askChatBundle, anonymousTraffic, capture, visitRecorder, trustCaddy }: SiteFetchDependencies) {
   function observePage(req: Request, response: Response, server: RequestPeer, path: string, aggregatePath = path): Response {
     try {
       const page = eligiblePageView(req, response, path);
       if (!page) return response;
+      if (path === '/privacy') return response;
       anonymousTraffic.record(aggregatePath);
+      if (capture)
+        capture.page(
+          req,
+          response,
+          aggregatePath,
+          trustCaddy ? req.headers.get('x-forwarded-for') : (server.requestIP(req)?.address ?? null),
+        );
+      else clearProfile(req, response);
+      if (capture || !visitRecorder) return response;
       const peerIp = trustCaddy ? req.headers.get('x-forwarded-for') : (server.requestIP(req)?.address ?? null);
       visitRecorder.recordPage(req, page, peerIp);
     } catch {
@@ -46,7 +59,10 @@ export function createSiteFetch({ projects, askChatBundle, anonymousTraffic, vis
 
     if (pathname.startsWith('/public/')) {
       const asset = await servePublicAsset(pathname, req);
-      if (isResumePdfView(req, asset, pathname)) anonymousTraffic.record('/resume.pdf');
+      if (isResumePdfView(req, asset, pathname) && !sessionEmail(req) && !BOT.test(req.headers.get('user-agent') ?? '')) {
+        anonymousTraffic.record('/resume.pdf');
+        capture?.pdf(req);
+      }
       return asset;
     }
 

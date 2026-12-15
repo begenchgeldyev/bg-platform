@@ -680,3 +680,15 @@ describe('page caching', () => {
     }
   });
 });
+
+test('both privacy notices render the current detailed collection state', async () => {
+  for (const lang of ['en', 'ru'] as const) {
+    const html = await (await renderPage('/privacy', lang))?.text();
+    expect(html).not.toContain('{{ collectionInfo }}');
+    expect(html).toMatch(
+      lang === 'ru'
+        ? /Подробный сбор и запись диалогов на сайте отключены|Случайная cookie этого сайта/
+        : /Detailed collection and conversation storage on this site are off|A random first-party cookie/,
+    );
+  }
+});

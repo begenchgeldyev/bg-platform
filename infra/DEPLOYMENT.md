@@ -30,21 +30,30 @@ password. Changing `ADMIN_SECRET` invalidates existing admin sessions.
 
 ## Visit collection and privacy
 
-Detailed collection starts as soon as the site serves eligible public pages.
-Each eligible page view queues a detailed visit independently of the anonymous
-counter. Resume PDF requests only contribute to the anonymous counter.
+Apply migrations 0009 and 0010 before replacing the site. Leave the new settings empty or disabled initially. With only `VISITS_ENABLED=1` the upgrade pauses detailed writes. Anonymous page and PDF counters, historical reads and maintenance continue.
 
-Before deployment, review the [English notice](../apps/site/pages/privacy.html)
-and [Russian notice](../apps/site/pages/privacy.ru.html) against the applicable
-privacy requirements. The site stores IP addresses when available, User-Agents,
-visited paths and sanitized referrers with detailed visits for 30 days. It keeps
-daily totals for 12 calendar months. Check backup retention separately.
-After deployment, verify both languages through the footer link to `/privacy`.
+Review both versions of `/privacy` and the disclosure before each Terminal input. Check consent requirements for the actual deployment, including cookies, IP addresses, active time and full conversations. Review the model provider, Telegram copies and database backups separately. The implementation has no banner. Leave detailed collection off until the review permits this configuration. Details expire after 30 days and anonymous daily totals after 12 calendar months.
+
+To enable profiles set both `VISITS_ENABLED=1` and `VISITS_PROFILES_ENABLED=1` and provide a separate random `VISITS_PROFILE_SECRET` of at least 32 characters. To pause, unset either flag and recreate the site. Eligible page responses will expire old profile cookies. Changing the signing secret breaks linkage to prior profiles. Check that the old UTC journal stays read-only and the new counter series appears separately in Admin.
+
+## Pantheon
+
+Use separate random values of at least 32 characters, such as independent outputs from `openssl rand -hex 32`. Keep them out of source, images, request URLs and logs. Empty or duplicated route credentials disable the corresponding routes. Do not share the profile signing secret, Admin password or database credentials with Pantheon.
+
+| Site setting | Pantheon file under `~/.config/pantheon/` | Activation check |
+| --- | --- | --- |
+| `PANTHEON_EVENTS_TOKEN` | `portfolio-events` | Independent host, working System Agent sender, writable persistent SQLite volume and verified cursor continuity across replacement |
+| `PANTHEON_CHECK_TOKEN` | `portfolio-check` | Event feed healthy and provider has accepted the fixed 32-token budget in an approved test |
+| `PANTHEON_ANALYTICS_TOKEN` | `portfolio-token` | Owner-only gateway verified with synthetic messages, no leakage to logs, memory, other agents or restored backups |
+
+Stage checks in table order. Public HTTPS checks need no site credential. Production Compose supplies `PANTHEON_JOURNAL`. The journal opens only when event monitoring has a configured token. Verify that webhook and reverse proxy logs omit authorization headers and bodies. Use a disposable environment for outage and replay tests. Check the first sender attempt within five seconds under healthy conditions, then inspect the receipt independently. Production activation and simulated host loss require a separate release decision.
+
+For rollback stop the affected Pantheon consumer first, revoke that credential and recreate the site. Preserve the journal and monitor state. Stop the old site writer before changing measurement mode. Keep the migration and cleanup running. If UTC counters are needed, set `PORTFOLIO_ZONE=UTC` with detailed collection paused. Each transition creates a separate segment. Restore the default by unsetting the override. The collector updates its heartbeat once a minute. A gap over two minutes or a lost write marks affected days incomplete. UTC counters show their own bucket boundaries. Only complete buckets can be assigned to a requested range.
 
 ## Optional GeoIP and privacy
 
-Only `VISITS_GEOIP_ENABLED=1` enables external location lookups. Leave it unset
-or set it to `0` to record visits without sending IP addresses to the provider.
+GeoIP additionally requires `VISITS_GEOIP_ENABLED=1` and a confirmed profile. Keep that setting off to avoid external IP lookups.
+
 No provider credentials are needed.
 
 When enabled, the server sends the visitor's normalized public IP address as

@@ -146,6 +146,7 @@ async function renderProjectPage(req: Request, project: Project, canEdit: boolea
         if (!parsed.ok || !parsed.value) return '';
         return renderComponentTemplate('projects/link.html', {
           href: escapeHtml(parsed.value),
+          action: field === 'githubUrl' ? 'github' : 'live',
           label: escapeHtml(t(lang, field === 'githubUrl' ? 'projectGithubLink' : 'projectLiveLink')),
           newTabLabel: escapeHtml(t(lang, 'externalNewTab')),
         });
